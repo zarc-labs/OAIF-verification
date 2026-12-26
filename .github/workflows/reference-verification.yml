@@ -54,3 +54,34 @@ jobs:
           python -B -m unittest discover -s tests -p 'test_native*.py' -v
           python -B -m unittest discover -s tests -p 'test_dds_semantics.py' -v
           python -B -m unittest discover -s tests -p 'test_wire_interop.py' -v
+  candidate:
+    name: Pinned OAIF 4 representation peer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CANDIDATE: 453a17322da7322cc7f901c53063d5ce701bf020
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: verification
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: zarc-labs/OAIF
+          ref: ${{ env.CANDIDATE }}
+          path: candidate
+          persist-credentials: false
+      - name: Check exact declaration, generated peer and refusals
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+          echo "OAIF $CANDIDATE verification $GITHUB_SHA"
+          python3 --version
+          node --version
+          cli=candidate/collection/dialect4/cli.py
+          data=verification/candidate
+          python3 -B "$cli" validate "$data/temperature.json" > "$data/canonical.json"
+          python3 -B "$cli" javascript-sdk "$data/temperature.json" > "$data/generated.mjs"
+          sha256sum "$data"/{temperature.json,canonical.json,generated.mjs}
+          node "$data/peer.mjs"
