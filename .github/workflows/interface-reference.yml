@@ -1,0 +1,48 @@
+name: Interface migration reference
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: zarc-labs/OAIF
+          ref: 00648fe2fa0188dc3cc40f82aca0386821b2eebf
+          path: snapshot
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Replay the source collection in isolation
+        run: |
+          cp -R reference/edition5/. snapshot/edition5/
+          cd snapshot
+          python -m pip install -r requirements.txt
+          python -m unittest discover -s edition5 -v
+          python edition5/author.py schema > projected.json
+          python edition5/convert.py > projected-collection.json
+          python edition5/source_cases.py > source-cases.jsonl
+          python edition5/package_cli.py
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          print("PROJECTION", json.dumps(json.loads(Path("projected.json").read_text()), separators=(",",":")))
+          for key, module in json.loads(Path("projected-collection.json").read_text())["modules"].items():
+              print("ORIGIN", key, module["observations"]["source_sha256"])
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reference-${{ github.sha }}
+          path: |
+            snapshot/projected*.json
+            snapshot/source-cases.jsonl
+            snapshot/oaif5.pyz
+            snapshot/oaif5.sha256
+          if-no-files-found: error
