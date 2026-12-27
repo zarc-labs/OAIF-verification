@@ -6,6 +6,7 @@ from oaif.contract import InvalidContract, validate, load, canonical, compare, v
 from oaif.composition import validate_composition
 from oaif.value import validate_value
 from oaif.catalog import entries
+from release_checks import check_evolution, consistent, check_decisions, enforcement
 
 def require(condition, detail):
     if not condition:
@@ -186,7 +187,7 @@ def check_projections(mappings,cases,profiles,obligations):
             used.add(name)
             c=by_id[name]
             require(c["target"]==target,name)
-            valid=validator.is_valid(c["input"])
+            valid=validator.is_valid(c["input"]) and consistent(target,c["input"])
             require(c["kind"]==("positive" if valid else "negative"),name)
             require(c["result"]==("ACCEPT_METADATA" if valid else "REFUSE_METADATA"),name)
             if valid:
@@ -203,6 +204,9 @@ def main():
     Draft202012Validator(read("schemas/release-gates.schema.json")).validate(read("governance/release-gates.json"))
     gates(read("governance/release-gates.json"))
     report["obligations"]=trace()
+    check_evolution(read("conformance/evolution-cases.json"))
+    trace_rows=read("governance/requirements-traceability.json")["obligations"]
+    enforcement(read("governance/enforcement.json"), trace_rows)
     scope=read("governance/edition5-scope.json")
     check_packages(scope)
     require("contract-only" in Path("README.md").read_text() and "candidate.json" in Path("governance/verification.md").read_text(),"documentation")
@@ -216,9 +220,13 @@ def main():
         validate(load(path))
     suite=unittest.defaultTestLoader.discover("tests")
     result=unittest.TextTestRunner(verbosity=1).run(suite)
-    require(result.wasSuccessful() and result.testsRun>=242,"suite failure or regression")
+    require(result.wasSuccessful() and result.testsRun>=249,"suite failure or regression")
     report.update(tests=result.testsRun,status="CONTRACT_REVIEW_CANDIDATE")
     Draft202012Validator(read("schemas/baseline.schema.json")).validate(report)
+    if os.environ.get("REVIEW_MODE", "candidate") == "final":
+        manual={row["id"]:row["disposition"]["owner"] for row in trace_rows if row["review"]=="manual"}
+        decision=check_decisions(os.environ["EVIDENCE_DIR"],report["source_revision"],report["verifier"],manual)
+        Path("decision-check.json").write_text(json.dumps(decision, indent=2)+"\n")
     Path("candidate.json").write_text(json.dumps(report,indent=2)+"\n")
 
 if __name__=="__main__":
