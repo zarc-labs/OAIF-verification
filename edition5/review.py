@@ -20,6 +20,8 @@ def inventory():
     sha = git("rev-parse","HEAD").decode().strip()
     require(sha == os.environ["GITHUB_SHA"], "unexpected checkout")
     rows = []
+    statuses=read("governance/artifact-status.json")
+    require(set(statuses.values()) <= {"normative","informative","governance","conformance","automation"}, "status vocabulary")
     for record in git("ls-tree","-rz","--full-tree",sha).split(b"\0")[:-1]:
         meta, name = record.split(b"\t",1)
         mode, kind, oid = meta.decode().split()
@@ -30,6 +32,7 @@ def inventory():
         data = git("cat-file","blob",oid)
         require(data == Path(path).read_bytes(), path)
         rows.append(dict(path=path,mode=mode,blob=oid,size=len(data),sha256=hashlib.sha256(data).hexdigest()))
+    require(sorted(statuses)==sorted(x["path"] for x in rows),"classification drift")
     return dict(source_revision=sha,run=os.environ["GITHUB_RUN_ID"],attempt=os.environ["GITHUB_RUN_ATTEMPT"],
                 verifier=os.environ["VERIFIER"],files=rows)
 
@@ -74,6 +77,10 @@ def trace():
     for row in obligations:
         require(row["group"] in ids and row["applicability"] in ("contract","external")
                 and row["clause"]=="specification/core.md#"+row["id"].lower(),row)
+        for ref in row["checks"]:
+            test,method=ref.split("::")
+            require(re.search(r"(?m)^    def "+re.escape(method)+r"\(",Path(test).read_text()),ref)
+        require(row["checks"] or row["review"] in ("external","manual","inventory","trace","corpus","catalog"),row)
     cases=read("conformance/semantic-cases.json")
     require(len(cases)==24,"case count")
     ops="validate validate canonical validate validate compose compare validate compose binding value gates".split()
@@ -139,7 +146,7 @@ def main():
         validate(load(path))
     suite=unittest.defaultTestLoader.discover("tests")
     result=unittest.TextTestRunner(verbosity=1).run(suite)
-    require(result.wasSuccessful() and result.testsRun>=234,"suite failure or regression")
+    require(result.wasSuccessful() and result.testsRun>=242,"suite failure or regression")
     report.update(tests=result.testsRun,status="CONTRACT_REVIEW_CANDIDATE")
     Draft202012Validator(read("schemas/baseline.schema.json")).validate(report)
     Path("candidate.json").write_text(json.dumps(report,indent=2)+"\n")
