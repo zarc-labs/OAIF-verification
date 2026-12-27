@@ -82,19 +82,7 @@ class GuardWiring(unittest.TestCase):
                          f"{sorted(called - set(defined))}")
 
     def test_validate_body_shrank_to_measured_shape(self):
-        """validate() is measured at 132 body lines and 18 fail() sites; both are pinned.
-
-        Every number here is measured from this tree, not chosen. Before the extraction the same
-        two figures were 281 body lines and 60 fail() sites at oaif/contract.py:620-901, so the
-        ceiling is a third of the original span and the site count is what remains of the rules
-        that stayed inline (the type graph and the per-member block). A guard that stops being
-        called and whose rule is re-inlined pushes both figures up, which is the point.
-
-        Re-measured on 2026-12-23 under owner fork F-7. The figures stood at 133 and 19 until the
-        grammar narrowed property access to `const "read"`, which made the inline refusal
-        `writable property requires logical_write or physical effect` unreachable; deleting that
-        branch is what took the site count to 18, and the ceiling moved with the measurement.
-        """
+        """Pin inline refusals and the separate unit and bound guard independently."""
         fn = _named_function("validate")
         first_body_line = fn.body[0].lineno
         body_lines = fn.end_lineno - first_body_line + 1
@@ -105,9 +93,15 @@ class GuardWiring(unittest.TestCase):
                          if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
                          and n.func.id == "fail")
         raise_sites = sum(1 for n in ast.walk(fn) if isinstance(n, ast.Raise))
-        self.assertEqual(fail_sites, 18,
-                         "the inline fail() sites inside validate() moved without this test being "
-                         "updated; 18 is what this tree measures after owner fork F-7")
+        self.assertEqual(fail_sites, 16, "inline validation refusals changed")
+        quantity = _named_function("check_member_quantity")
+        def calls(body, name):
+            return sum(isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                       and n.func.id == name for n in ast.walk(body))
+        self.assertEqual(calls(fn, "check_member_quantity"), 1)
+        self.assertEqual(calls(quantity, "fail"), 4)
+        self.assertEqual(calls(quantity, "check_range"), 2)
+        self.assertEqual(calls(quantity, "check_unit"), 1)
         self.assertEqual(raise_sites, 0,
                          "validate() must refuse through fail(), not by raising directly")
         self.assertLess(fail_sites, 60, "the extraction was meant to move refusal sites out of "
