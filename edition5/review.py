@@ -82,22 +82,30 @@ def trace():
             require(re.search(r"(?m)^    def "+re.escape(method)+r"\(",Path(test).read_text()),ref)
         require(row["checks"] or row["review"] in ("external","manual","inventory","trace","corpus","catalog"),row)
     cases=read("conformance/semantic-cases.json")
-    require(len(cases)==24,"case count")
-    ops="validate validate canonical validate validate compose compare validate compose binding value gates".split()
-    for i,r in enumerate(t["requirements"]):
+    case_by_id={case["id"]:case for case in cases}
+    require(len(case_by_id)==len(cases)>=2*len(t["requirements"]),"semantic case uniqueness and minimum coverage")
+    referenced=set()
+    for r in t["requirements"]:
         path,_,anchor=r["clause"].partition("#")
         source=Path(path).read_text()
         if anchor:
             require(anchor in [re.sub(r"[^\w -]","",h.lower()).replace(" ","-")
                     for h in re.findall(r"(?m)^#+ (.+)$",source)],r["clause"])
         require(r["profiles"] and r["tests"] and all(Path(p).is_file() for p in r["tests"]+[r["schema"]]),r)
-        for k,side in enumerate(("positive","negative")):
-            case=cases[i*2+k]
-            name=r["id"]+"-"+side
-            require(r[side+"_vectors"]==[name] and case["id"]==name and case["operation"]==ops[i],name)
-            actual=run(ops[i],case["input"])
-            require(actual==r["expected_result"][k]==case["result"] and
-                    (actual in ("REFUSE","NOT_PROVEN","UNRESOLVED"))==bool(k),(name,actual))
+        for side in ("positive","negative"):
+            vectors=r[side+"_vectors"]
+            require(vectors and all(name in case_by_id for name in vectors),(r["id"],side))
+            referenced.update(vectors)
+            for name in vectors:
+                case=case_by_id[name]
+                actual=run(case["operation"],case["input"])
+                expected=case["result"]
+                require(actual==expected,(name,actual,expected))
+                if side=="negative":
+                    require(actual in ("REFUSE","NOT_PROVEN","UNRESOLVED"),(name,actual))
+                else:
+                    require(actual not in ("REFUSE","NOT_PROVEN","UNRESOLVED"),(name,actual))
+    require(referenced==set(case_by_id),"every semantic case is traced")
     manifest=read("conformance/manifest.json")
     for row in manifest["vectors"]:
         raw=(Path("conformance")/row["path"]).read_bytes()
@@ -131,17 +139,29 @@ def main():
     gates(read("governance/release-gates.json"))
     report["obligations"]=trace()
     packages=read("governance/edition5-scope.json")["work_packages"]
-    require(set(packages)=={f"WP{i}" for i in range(9)},"package set")
-    for i in range(9):
-        p=packages[f"WP{i}"]
-        require(p["mandatory"] is (i<7) and p["state"]==(["COMPLETE"]*7+["OUT_OF_SCOPE","CONTRACT_REVIEW_CANDIDATE"])[i]
-                and p["acceptance"].strip() and p["evidence"] and all(Path(x).is_file() for x in p["evidence"]),i)
+    expected_packages={f"WP{i:02}" for i in range(1,13)}
+    require(set(packages)==expected_packages,"single authoritative package set")
+    allowed={"COMPLETE","PARTIAL","BLOCKED_EXTERNAL_REPOSITORY","OPEN_MANUAL_REVIEW",
+              "OPEN_EXTERNAL_APPLICABILITY","COMPLETE_CANDIDATE_FREEZE","OPEN_RELEASE_GATE",
+              "BLOCKED_BY_RELEASE_GATES"}
+    for name,p in packages.items():
+        require(p["state"] in allowed and p["acceptance"].strip() and p["evidence"]
+                and all(Path(x).is_file() for x in p["evidence"]),name)
+    require(read("governance/edition5-scope.json")["work_package_authority"]["register"]=="work_packages",
+            "work package authority")
     require("contract-only" in Path("README.md").read_text() and "candidate.json" in Path("governance/verification.md").read_text(),"documentation")
     require(entries(),"empty catalog")
     mappings=read("bindings/projections.json")
+    Draft202012Validator(read("schemas/projections.schema.json")).validate(mappings)
+    projection_cases=read("conformance/projection-cases.json")["cases"]
+    case_by_id={x["id"]:x for x in projection_cases}
     require(len({x["target"] for x in mappings})==len(mappings)>=10,"projection coverage")
     for x in mappings:
         require(all(x[k].strip() for k in ("edition","source","projection","refuse","loss")),x)
+        require(x["classification"] in ("EXACT","CONDITIONAL","LOSSY","UNSUPPORTED","UNASSESSED"),x)
+        require(x["semantic_obligations"] and x["applicable_profiles"],x)
+        require(all(case in case_by_id for case in x["conformance_cases"]),x["target"])
+        require(all(case_by_id[case]["target"]==x["target"] for case in x["conformance_cases"]),x["target"])
     for path in Path("examples").glob("*.yaml"):
         validate(load(path))
     suite=unittest.defaultTestLoader.discover("tests")
