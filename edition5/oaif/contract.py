@@ -1039,6 +1039,9 @@ def validate(doc: dict, *, allow_unadmitted: bool = False) -> dict:
         if spec["kind"] == "scalar":
             if "unit" in spec:
                 check_unit(spec["unit"], f"types.{name}.unit")
+                if "range" not in spec:
+                    fail(f"types.{name}.unit",
+                         "a declared unit must be paired with an explicit range bound")
             if "range" in spec:
                 check_range(spec["range"], spec["base"], f"types.{name}.range")
         if spec["kind"] == "tensor" and spec.get("layout") == "opaque":
@@ -1065,22 +1068,29 @@ def validate(doc: dict, *, allow_unadmitted: bool = False) -> dict:
                 visit(m[key], f"{where}.{key}")
         for e, t in m.get("errors", {}).items():
             visit(t, f"{where}.errors.{e}")
-        if "type" in m and ("range" in m or "unit" in m):
+        if "type" in m:
             name = m["type"]
             ali = types.get(name, {})
             base = ali["base"] if ali.get("kind") == "scalar" else name
-            if base not in NUMERIC:
-                fail(where, "unit/range requires numeric scalar")
-            if "unit" in m:
-                check_unit(m["unit"], where + ".unit")
-            if "unit" in m and "unit" in ali and m["unit"] != ali["unit"]:
-                fail(where, "member unit conflicts with named type")
-            if "range" in m:
-                lo, hi = check_range(m["range"], base, where+".range")
-                if "range" in ali:
-                    a, b = check_range(ali["range"], base, where+".type_range")
-                    if lo < a or hi > b:
-                        fail(where, "member range widens named type range")
+            member_unit = m.get("unit")
+            member_range = m.get("range")
+            inherited_unit = ali.get("unit") if ali.get("kind") == "scalar" else None
+            inherited_range = ali.get("range") if ali.get("kind") == "scalar" else None
+            if member_unit or member_range or inherited_unit or inherited_range:
+                if base not in NUMERIC:
+                    fail(where, "unit/range requires numeric scalar")
+                if member_unit:
+                    check_unit(member_unit, where + ".unit")
+                if member_unit and inherited_unit and member_unit != inherited_unit:
+                    fail(where, "member unit conflicts with named type")
+                if (member_unit or inherited_unit) and not (member_range or inherited_range):
+                    fail(where + ".unit", "a declared unit must be paired with an explicit range bound")
+                if member_range:
+                    lo, hi = check_range(member_range, base, where+".range")
+                    if inherited_range:
+                        a, b = check_range(inherited_range, base, where+".type_range")
+                        if lo < a or hi > b:
+                            fail(where, "member range widens named type range")
         if m["kind"] == "property":
             # No writable branch: F-7 (2026-12-23) narrowed access to const "read"; rationale in grammar/DECISION.md
             if "effect" in m and _declared_effect(m) != "read_only":
