@@ -120,6 +120,7 @@ def trace():
                 else:
                     require(actual not in ("REFUSE","NOT_PROVEN","UNRESOLVED"),(name,actual))
     require(referenced==set(case_by_id),"every semantic case is traced")
+    print(f"Replayed {len(cases)} semantic cases for {len(obligations)} obligation records")
     manifest=read("conformance/manifest.json")
     for row in manifest["vectors"]:
         raw=(Path("conformance")/row["path"]).read_bytes()
@@ -159,7 +160,7 @@ def check_packages(scope):
     for i,state in enumerate(states,1):
         key=f"WP{i:02}"
         p=packages[key]
-        require(p["state"]==state and p["acceptance"].strip() and p["owner"].strip()
+        require(p["state"] in authority["allowed_states"] and p["state"]==state and p["acceptance"].strip() and p["owner"].strip()
                 and p["evidence"] and all(Path(x).is_file() for x in p["evidence"]),key)
         require(all(dep in packages and dep<key for dep in p["depends_on"]),key)
     require({"WP08","WP09","WP10","WP11"} <= set(packages["WP12"]["depends_on"]),"release prerequisites")
@@ -193,6 +194,7 @@ def check_projections(mappings,cases,profiles,obligations):
                     require(not validator.is_valid({k:v for k,v in c["input"].items() if k!=key}),key)
             kinds.add(c["kind"])
         require(kinds=={"positive","negative"},target)
+    print(f"Checked {len(mappings)} projections and {len(used)} metadata cases")
     require(used==set(by_id),"unreferenced projection case")
 
 
