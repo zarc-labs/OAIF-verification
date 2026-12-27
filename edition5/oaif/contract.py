@@ -997,6 +997,32 @@ def _check_simulation_clock(facets: dict, t: dict | None) -> None:
         if not t or ((sim["time_mode"] == "virtual") != (t["clock"]["kind"] == "simulation")):
             fail("facets.simulation.time_mode", "simulation time mode and timing clock must agree")
 
+def check_member_quantity(m, types, where):
+    if "type" in m:
+        name = m["type"]
+        ali = types.get(name, {})
+        base = ali["base"] if ali.get("kind") == "scalar" else name
+        member_unit = m.get("unit")
+        member_range = m.get("range")
+        inherited_unit = ali.get("unit") if ali.get("kind") == "scalar" else None
+        inherited_range = ali.get("range") if ali.get("kind") == "scalar" else None
+        if member_unit or member_range or inherited_unit or inherited_range:
+            if base not in NUMERIC:
+                fail(where, "unit/range requires numeric scalar")
+            if member_unit:
+                check_unit(member_unit, where + ".unit")
+            if member_unit and inherited_unit and member_unit != inherited_unit:
+                fail(where, "member unit conflicts with named type")
+            if member_unit and not member_range:
+                fail(where + ".unit", "a declared unit must be paired with an explicit range bound")
+            if member_range:
+                lo, hi = check_range(member_range, base, where+".range")
+                if inherited_range:
+                    a, b = check_range(inherited_range, base, where+".type_range")
+                    if lo < a or hi > b:
+                        fail(where, "member range widens named type range")
+
+
 def validate(doc: dict, *, allow_unadmitted: bool = False) -> dict:
     from .outcome import check_member  # local import: outcome depends on contract.fail
     check_tree(doc)
@@ -1068,29 +1094,7 @@ def validate(doc: dict, *, allow_unadmitted: bool = False) -> dict:
                 visit(m[key], f"{where}.{key}")
         for e, t in m.get("errors", {}).items():
             visit(t, f"{where}.errors.{e}")
-        if "type" in m:
-            name = m["type"]
-            ali = types.get(name, {})
-            base = ali["base"] if ali.get("kind") == "scalar" else name
-            member_unit = m.get("unit")
-            member_range = m.get("range")
-            inherited_unit = ali.get("unit") if ali.get("kind") == "scalar" else None
-            inherited_range = ali.get("range") if ali.get("kind") == "scalar" else None
-            if member_unit or member_range or inherited_unit or inherited_range:
-                if base not in NUMERIC:
-                    fail(where, "unit/range requires numeric scalar")
-                if member_unit:
-                    check_unit(member_unit, where + ".unit")
-                if member_unit and inherited_unit and member_unit != inherited_unit:
-                    fail(where, "member unit conflicts with named type")
-                if (member_unit or inherited_unit) and not (member_range or inherited_range):
-                    fail(where + ".unit", "a declared unit must be paired with an explicit range bound")
-                if member_range:
-                    lo, hi = check_range(member_range, base, where+".range")
-                    if inherited_range:
-                        a, b = check_range(inherited_range, base, where+".type_range")
-                        if lo < a or hi > b:
-                            fail(where, "member range widens named type range")
+        check_member_quantity(m, types, where)
         if m["kind"] == "property":
             # No writable branch: F-7 (2026-12-23) narrowed access to const "read"; rationale in grammar/DECISION.md
             if "effect" in m and _declared_effect(m) != "read_only":
