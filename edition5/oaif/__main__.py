@@ -4,7 +4,7 @@ import json
 import sys
 from typing import Any
 
-from . import __version__, baseline
+from . import __version__
 from .catalog import summary as binding_summary
 from .composition import pinned_contract_limit, validate_composition
 from .contract import (InvalidContract, canonical, compare, digest, inspect, load,
@@ -41,8 +41,6 @@ def parser() -> argparse.ArgumentParser:
         q = sub.add_parser(command); q.add_argument("contract"); q.add_argument("plan")
         if command == "wire-encode": q.add_argument("value"); q.add_argument("--event-id")
         if command == "wire-decode": q.add_argument("hex")
-    sub.add_parser("baseline-verify")
-    q = sub.add_parser("baseline-build"); q.add_argument("--verdict-run", type=int, required=True); q.add_argument("--verdict-tests", type=int, required=True); q.add_argument("--verdict-revision", required=True); q.add_argument("--revision"); q.add_argument("--out")
     q = sub.add_parser("binding-catalog"); q.add_argument("--require-complete", action="store_true"); q.add_argument("--remaining", action="store_true")
     return p
 
@@ -50,8 +48,6 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(sys.argv[1:] if argv is None else argv)
     try:
-        if args.command == "baseline-verify": print(json.dumps(baseline.verify(), sort_keys=True)); return 0
-        if args.command == "baseline-build": print(json.dumps(baseline.write(args.verdict_run, args.verdict_tests, args.verdict_revision, args.revision, args.out), sort_keys=True)); return 0
         if args.command == "binding-catalog":
             result = binding_summary(include_remaining=args.remaining); print(json.dumps(result, sort_keys=True))
             return 2 if args.require_complete and result["completion"] != "COMPLETE" else 0

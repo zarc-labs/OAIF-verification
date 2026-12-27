@@ -1,0 +1,124 @@
+"""Verify the checked-out OAIF tree. Run from a disposable copy with edition5 overlaid."""
+import hashlib, json, os, re, subprocess, tempfile, unittest
+from pathlib import Path
+from oaif.contract import InvalidContract, validate, load, canonical, compare, validate_binding
+from oaif.composition import validate_composition
+from oaif.value import validate_value
+from oaif.catalog import entries
+
+def require(condition, detail):
+    if not condition:
+        raise ValueError(detail)
+
+def read(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+def inventory():
+    def git(*args):
+        return subprocess.check_output(["git", "-C", os.environ["SPEC"], *args])
+    sha = git("rev-parse","HEAD").decode().strip()
+    require(sha == os.environ["GITHUB_SHA"], "unexpected checkout")
+    rows = []
+    for record in git("ls-tree","-rz","--full-tree",sha).split(b"\0")[:-1]:
+        meta, name = record.split(b"\t",1)
+        mode, kind, oid = meta.decode().split()
+        path = name.decode()
+        require(kind=="blob" and mode=="100644" and Path(path).suffix.lower() in
+                {".json",".md",".yaml",".yml",".txt","",".csv"}, path)
+        require(not path.startswith(("oaif/","tests/","tools/")) and path!="requirements.txt", path)
+        data = git("cat-file","blob",oid)
+        require(data == Path(path).read_bytes(), path)
+        rows.append(dict(path=path,blob=oid,size=len(data),sha256=hashlib.sha256(data).hexdigest()))
+    return dict(source_revision=sha,run=os.environ["GITHUB_RUN_ID"],attempt=os.environ["GITHUB_RUN_ATTEMPT"],
+                verifier=os.environ["VERIFIER"],files=rows)
+
+def gates(d):
+    if (d.get("format")!="oaif.contract-release/1" or d.get("candidate_version")!=Path("VERSION").read_text().strip()
+        or d.get("status")!="CONTRACT_REVIEW_CANDIDATE" or d.get("gates")!={
+        "contract_conformance":"LOCAL_PASS","binding_catalog_integrity":"LOCAL_PASS",
+        "requirements_traceability":"LOCAL_PASS","design_baseline_freeze":"FROZEN"}
+        or set(d["evidence"])!=set(d["gates"]) or not all(Path(p).is_file() for p in d["evidence"].values())):
+        raise InvalidContract("invalid review gates")
+
+def run(op,d):
+    base = load("examples/temperature.json")
+    try:
+        if op=="validate": validate(d)
+        elif op=="canonical":
+            with tempfile.TemporaryDirectory() as tmp:
+                p=Path(tmp)/"source.json"
+                p.write_text(d["source"],encoding="utf-8")
+                return canonical(load(p)).decode()
+        elif op=="compose":
+            docs=[load("examples/"+n+".yaml") for n in ("embedded_speed","ai_perception","fleet_events","external_observation")]
+            return "UNRESOLVED" if validate_composition(d,docs)["unresolved"] else "RESOLVED"
+        elif op=="compare": return compare(base,d)["status"]
+        elif op=="value": validate_value(base,d)
+        elif op=="binding": validate_binding(base,d)
+        elif op=="gates": gates(d)
+        else: raise ValueError(op)
+        return "ACCEPT"
+    except InvalidContract:
+        return "REFUSE"
+
+def trace():
+    t=read("governance/requirements-traceability.json")
+    ids=["R"+str(i) for i in range(1,13)]
+    require(t["requirement_ids"]==ids==[r["id"] for r in t["requirements"]]==re.findall(
+        r"(?m)^\| (R\d+) \|",Path("specification/requirements.md").read_text()),"group IDs")
+    core=Path("specification/core.md").read_text()
+    obligations=t["obligations"]
+    require([r["id"] for r in obligations]==re.findall(r"(?m)^### (OAIF2-\d+)$",core)==
+            [f"OAIF2-{n:03}" for n in range(1,107)],"obligation coverage")
+    for row in obligations:
+        require(row["group"] in ids and row["applicability"] in ("contract","external")
+                and row["clause"]=="specification/core.md#"+row["id"].lower(),row)
+    cases=read("conformance/semantic-cases.json")
+    require(len(cases)==24,"case count")
+    ops="validate validate canonical validate validate compose compare validate compose binding value gates".split()
+    for i,r in enumerate(t["requirements"]):
+        path,_,anchor=r["clause"].partition("#")
+        source=Path(path).read_text()
+        if anchor:
+            require(anchor in [re.sub(r"[^\w -]","",h.lower()).replace(" ","-")
+                    for h in re.findall(r"(?m)^#+ (.+)$",source)],r["clause"])
+        require(r["profiles"] and r["tests"] and all(Path(p).is_file() for p in r["tests"]+[r["schema"]]),r)
+        for k,side in enumerate(("positive","negative")):
+            case=cases[i*2+k]
+            name=r["id"]+"-"+side
+            require(r[side+"_vectors"]==[name] and case["id"]==name and case["operation"]==ops[i],name)
+            actual=run(ops[i],case["input"])
+            require(actual==r["expected_result"][k]==case["result"] and
+                    (actual in ("REFUSE","NOT_PROVEN","UNRESOLVED"))==bool(k),(name,actual))
+    manifest=read("conformance/manifest.json")
+    for row in manifest["vectors"]:
+        raw=(Path("conformance")/row["path"]).read_bytes()
+        require(len(raw)==row["octets"] and hashlib.sha256(raw).hexdigest()==row["sha256"],row)
+    return len(obligations)
+
+def main():
+    report=inventory()
+    gates(read("governance/release-gates.json"))
+    report["obligations"]=trace()
+    packages=read("governance/edition5-scope.json")["work_packages"]
+    require(set(packages)=={f"WP{i}" for i in range(9)},"package set")
+    for i in range(9):
+        p=packages[f"WP{i}"]
+        require(p["mandatory"] is (i<7) and p["state"]==(["COMPLETE"]*7+["OUT_OF_SCOPE","CONTRACT_REVIEW_CANDIDATE"])[i]
+                and p["acceptance"].strip() and p["evidence"] and all(Path(x).is_file() for x in p["evidence"]),i)
+    require("contract-only" in Path("README.md").read_text() and "candidate.json" in Path("governance/verification.md").read_text(),"documentation")
+    require(entries(),"empty catalog")
+    mappings=read("bindings/projections.json")
+    require(len({x["target"] for x in mappings})==len(mappings)>=10,"projection coverage")
+    for x in mappings:
+        require(all(x[k].strip() for k in ("edition","source","projection","refuse","loss")),x)
+    for path in Path("examples").glob("*.yaml"):
+        validate(load(path))
+    suite=unittest.defaultTestLoader.discover("tests")
+    result=unittest.TextTestRunner(verbosity=1).run(suite)
+    require(result.wasSuccessful() and result.testsRun>=234,"suite failure or regression")
+    report.update(tests=result.testsRun,status="CONTRACT_REVIEW_CANDIDATE")
+    Path("candidate.json").write_text(json.dumps(report,indent=2)+"\n")
+
+if __name__=="__main__":
+    main()
