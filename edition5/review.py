@@ -1,6 +1,7 @@
 """Verify the checked-out OAIF tree. Run from a disposable copy with edition5 overlaid."""
 import hashlib, json, os, re, subprocess, tempfile, unittest
 from pathlib import Path
+from jsonschema import Draft202012Validator
 from oaif.contract import InvalidContract, validate, load, canonical, compare, validate_binding
 from oaif.composition import validate_composition
 from oaif.value import validate_value
@@ -28,7 +29,7 @@ def inventory():
         require(not path.startswith(("oaif/","tests/","tools/")) and path!="requirements.txt", path)
         data = git("cat-file","blob",oid)
         require(data == Path(path).read_bytes(), path)
-        rows.append(dict(path=path,blob=oid,size=len(data),sha256=hashlib.sha256(data).hexdigest()))
+        rows.append(dict(path=path,mode=mode,blob=oid,size=len(data),sha256=hashlib.sha256(data).hexdigest()))
     return dict(source_revision=sha,run=os.environ["GITHUB_RUN_ID"],attempt=os.environ["GITHUB_RUN_ATTEMPT"],
                 verifier=os.environ["VERIFIER"],files=rows)
 
@@ -94,10 +95,32 @@ def trace():
     for row in manifest["vectors"]:
         raw=(Path("conformance")/row["path"]).read_bytes()
         require(len(raw)==row["octets"] and hashlib.sha256(raw).hexdigest()==row["sha256"],row)
+        vector=json.loads(raw)
+        item=vector["input"]
+        expected=vector["expected"]
+        require(vector["vector"]==row["vector"] and vector["outcome"]==row["outcome"],row)
+        with tempfile.TemporaryDirectory() as tmp:
+            if item["mode"]=="tracked_file":
+                p=Path(item["path"])
+                require(p.is_relative_to("examples") and ".." not in p.parts,item)
+                source=p.read_bytes()
+                require(len(source)==item["source_octets"] and hashlib.sha256(source).hexdigest()==item["source_sha256"],item)
+            else:
+                p=Path(tmp)/"source.json"
+                p.write_bytes(bytes.fromhex(item["hex"]) if item["mode"]=="inline_hex" else item["text"].encode())
+            try:
+                output=canonical(load(p))
+            except InvalidContract as exc:
+                require(row["outcome"]=="REFUSE" and expected["refusal"]["message_contains"] in str(exc),(row,str(exc)))
+            else:
+                require(row["outcome"]=="ACCEPT" and expected==dict(canonical_hex=output.hex(),canonical_text=output.decode(),
+                        octets=len(output),sha256=hashlib.sha256(output).hexdigest()),row)
+    require(len(manifest["vectors"])==len({r["vector"] for r in manifest["vectors"]})==35,"corpus count")
     return len(obligations)
 
 def main():
     report=inventory()
+    Draft202012Validator(read("schemas/release-gates.schema.json")).validate(read("governance/release-gates.json"))
     gates(read("governance/release-gates.json"))
     report["obligations"]=trace()
     packages=read("governance/edition5-scope.json")["work_packages"]
@@ -118,6 +141,7 @@ def main():
     result=unittest.TextTestRunner(verbosity=1).run(suite)
     require(result.wasSuccessful() and result.testsRun>=234,"suite failure or regression")
     report.update(tests=result.testsRun,status="CONTRACT_REVIEW_CANDIDATE")
+    Draft202012Validator(read("schemas/baseline.schema.json")).validate(report)
     Path("candidate.json").write_text(json.dumps(report,indent=2)+"\n")
 
 if __name__=="__main__":
