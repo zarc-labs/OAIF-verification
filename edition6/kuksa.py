@@ -26,13 +26,13 @@ require("#include Vehicle/Vehicle.vspec Vehicle" in (spec / "VehicleSignalSpecif
 leaf = yaml.safe_load((spec / "Vehicle/Vehicle.vspec").read_text())["Speed"]
 require(leaf["type"] == "sensor" and all(leaf[k] == mapping[k] for k in ("datatype", "unit")), "SOURCE")
 image = "ghcr.io/eclipse-kuksa/kuksa-databroker"
-broker, cli = image + ":0.6.0", image + "-cli:0.6.0"
+broker, cli = image + "@sha256:e7f8e6907e1a4c839998f88af4c1f9f20c8118b2c1e1c09bfd26d569b136f83b", image + "-cli@sha256:8c17957cccc18bdfe0010f757d1a2ebc16ca994d85038463259834e08783e72c"
 for tag in (broker, cli):
     run("docker", "pull", tag)
     print(run("docker", "image", "inspect", "--format", "{{.RepoDigests}}", tag))
 container = run("docker", "run", "--rm", "-d", "--network", "none", broker, "--insecure").strip()
 try:
-    args = ["docker", "run", "--rm", "--network", "container:" + container, cli,
+    args = ["docker", "run", "--rm", "-t", "-e", "TERM=xterm", "--network", "container:" + container, cli,
             "--protocol", "kuksa.val.v1"]
     for attempt in range(10):
         try:
