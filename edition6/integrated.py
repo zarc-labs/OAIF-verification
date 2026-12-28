@@ -431,6 +431,9 @@ def main(root, *custom):
         require(key in assess(bad,b,perception,tests), 'FALSE_ACCEPT_'+key)
         del bad[key]
         require(not schema.is_valid(bad), 'MISSING_'+key)
+    # Reordering JSON object keys must not change the digest.
+    require(digest(profile)==digest(dict(reversed(list(profile.items())))), 'CANONICAL_ORDER')
+    require(digest(profile)!=digest(bad), 'CANONICAL_MUTATION')
     print('75 admission rules, 75 semantic refusals, 75 missing records passed')
 
 
