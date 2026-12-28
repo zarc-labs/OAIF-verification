@@ -1,4 +1,4 @@
-"""OAIF 6 experimental offline verifier. No runtime qualification."""
+"""OAIF 6 offline verifier. No runtime qualification."""
 import copy
 import hashlib
 from language import validate_language, projection
@@ -53,7 +53,10 @@ def validate(b, schema, catalogue):
     validate_language(b,schema,members,nodes)
     selectors=set()
     for r in b.get("mapping", []):
-        key=(r['target'],r['edition'],r['selector'])
+        selector=r['selector']
+        if r['target'] in ('CAN','CAN FD','LIN','DBC') and all(x.isascii() and x.isdigit() and len(x)<=10 for x in selector.split(':')):
+            selector=':'.join(str(int(x)) for x in selector.split(':'))
+        key=(r['target'],r['edition'],selector)
         require(key not in selectors,'COLLISION')
         selectors.add(key)
         m = members[r["member"]]
@@ -66,7 +69,11 @@ def validate(b, schema, catalogue):
             require(all(leaf[k] == r[k] for k in ("datatype", "meaning", "unit")), "LEAF_MISMATCH")
             require(m["type"] == "float32" and m["access"] == "read", "TYPE")
         require(all(m[k] == r[k] for k in ("unit", "meaning")), "SEMANTIC_DRIFT")
+    providers=set()
     for r in b.get("service", []):
+        key=(r["member"],r["provider"])
+        require(key not in providers, "DUPLICATE_PROVIDER")
+        providers.add(key)
         require(r["discovered"] and r["authorized"] and not r["revoked"], "DENIED")
         require(set(r["required"]) <= set(r["supported"]), "CAPABILITY")
     for r in b.get("delivery", []):
@@ -84,11 +91,16 @@ def validate(b, schema, catalogue):
             require(sum(r[key] for r in b.get("deployment", []) if r["node"] == name) <= node[key], "CAPACITY")
     for name, inv in inventory.items():
         require(name in nodes and set(inv["installed"]) <= packages.keys(), "INVENTORY")
+        require(len(inv['installed'])==len(set(inv['installed'])), 'DUPLICATE_INSTALL')
     pending = set(packages)
     while pending:
         ready = {k for k in pending if set(packages[k]["dependencies"]) <= packages.keys() - pending}
         require(ready, "DEPENDENCY")
         pending -= ready
+    for name,inv in inventory.items():
+        installed=set(inv['installed'])
+        require(all(set(packages[k]['dependencies'])<=installed for k in installed),'INITIAL_DEP')
+        require(all(packages[k]['hardware']==nodes[name]['platform'] for k in installed),'INITIAL_PLATFORM')
     for u in b.get("update", []):
         installed = set(inventory.get(u["node"], {}).get("installed", []))
         require(u["from"] in installed and u["to"] in packages and u["to"] not in installed, "UPDATE")
@@ -129,6 +141,7 @@ def main(args):
     if command == "test":
         cases = read(root / "cases.json")
         index(cases, "id")
+        observations=[]
         for case in cases:
             b = read(root / case["example"])
             for path, value in case["set"].items():
@@ -142,7 +155,11 @@ def main(args):
                 outcome = "PASS"
             except ValueError as exc:
                 outcome = str(exc)
+            observations.append(dict(id=case["id"],expected=case["expect"],observed=outcome))
             require(outcome == case["expect"], f'{case["id"]}: got {outcome}')
+        if paths:
+            require(len(paths)==1,'ARGUMENTS')
+            Path(paths[0]).write_text(json.dumps(observations,indent=2)+'\n',encoding='utf-8')
         minimal = read(root / "speed.json")
         changed = copy.deepcopy(minimal)
         changed["contract"]["members"][0]["meaning"] = "wheel-speed"

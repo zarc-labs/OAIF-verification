@@ -163,11 +163,20 @@ def validate_language(b, schema, members, nodes):
         edges={'created':{'open'},'open':{'paused','offline','closed'},
                'paused':{'open','closed'},'offline':{'open','closed'}}
         need(len(path)>1 and path[0]=='created' and all(z in edges.get(a,()) for a,z in zip(path,path[1:])), 'SESSION_STATE')
-        if 'offline' in path[:-1] and path[-1]=='open':
+        if any(a=='offline' and z=='open' for a,z in zip(path,path[1:])):
             need((r['resume']=='replay' and r['sequence']==r['checkpoint']+1) or
                  (r['resume']=='snapshot' and r['sequence']>r['checkpoint']), 'RESUME')
         need(r['attempt']<=r['maxRetries'] and (r['onFailure']=='retry' or not r['attempt']), 'RETRY_BUDGET')
     names(b.get('link',[]),'consumer')
+    incoming={r['consumer']:r['producer'] for r in b.get('link',[])}
+    visited=set()
+    for current in incoming:
+        chain=set()
+        while current in incoming and current not in visited:
+            need(current not in chain, 'LINK_CYCLE')
+            chain.add(current)
+            current=incoming[current]
+        visited.update(chain)
     for r in b.get('link',[]):
         a,z = (members.get(r[k]) for k in ('producer','consumer'))
         need(a and z and a!=z and a['kind'] in ('property','event','stream') and

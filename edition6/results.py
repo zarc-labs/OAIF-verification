@@ -21,6 +21,8 @@ def assess(root, report, bundle, directory):
         path=(directory/evidence['path']).resolve()
         require(path.is_relative_to(directory.resolve()) and path.is_file(),'EVIDENCE_PATH')
         require(digest(read(path))==evidence['digest'],'EVIDENCE_DIGEST')
+        if evidence['kind']=='contract':
+            require(evidence['digest']==report['bundle'],'CONTRACT_EVIDENCE')
     if report['level']!='L1':
         target=report['target']
         require(any(m['target']==target['name'] and m['edition']==target['edition']
