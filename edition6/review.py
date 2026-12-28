@@ -1,5 +1,6 @@
 """Verify the consistency of externally supplied decisions. Never grants authority."""
 import json
+import re
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -10,7 +11,9 @@ from check import read, require, digest
 def validate(request, packet, revision, archive, authors):
     s=request['subject']
     require(s==packet['subject'] and s['revision']==revision and
-            s['repository']=='zarc-labs/OAIF' and s['tag']=='v6.0.0' and s['version']=='6.0.0','SCOPE')
+            s['repository']=='zarc-labs/OAIF' and isinstance(s['version'],str)
+            and re.fullmatch(r'\d+\.\d+\.\d+',s['version']) and s['tag']=='v'+s['version']
+            and s['version'].startswith('6.') and s['archive']=='OAIF-'+s['version']+'.zip','SCOPE')
     require(s['event']=='push' and s['ref']=='refs/heads/main','MAIN_PUSH')
     require(sha256(archive).hexdigest()==s['sha256'],'ARCHIVE')
     require(packet['unresolvedObjections']==[],'OBJECTIONS')
@@ -37,7 +40,8 @@ def tests():
     sha='a'*40
     payload=b'synthetic-test'
     subject=dict(repository='zarc-labs/OAIF',tag='v6.0.0',version='6.0.0',revision=sha,
-                 event='push',ref='refs/heads/main',sha256=sha256(payload).hexdigest())
+                 event='push',ref='refs/heads/main',archive='OAIF-6.0.0.zip',
+                 sha256=sha256(payload).hexdigest())
     def fake(name):
         return dict(identity=name,organization='fixture',authority='test',date='fixture',
                     decision='approved',subjectDigest=digest(subject),evidence='test',conflictFree=True)
@@ -46,7 +50,8 @@ def tests():
                 owner=fake('D'),unresolvedObjections=[])
     packet['owner']['reviewsDigest']=digest([packet['independentReview'],packet['rights']])
     validate(req,packet,sha,payload,{'author'})
-    for code in ['MAIN_PUSH','ARCHIVE','QUORUM','CONFLICT','ORDER','OBJECTIONS','DECISION','BINDING','SCOPE']:
+    for code in ['MAIN_PUSH','ARCHIVE','QUORUM','CONFLICT','ORDER','OBJECTIONS','DECISION','BINDING','SCOPE',
+                 'SCOPE_TAG','SCOPE_BAND','SCOPE_ARCHIVE','SCOPE_SHAPE']:
         q=deepcopy(packet)
         r=deepcopy(req)
         if code=='MAIN_PUSH':
@@ -57,13 +62,24 @@ def tests():
         if code=='OBJECTIONS': q['unresolvedObjections']=['open']
         if code=='DECISION': q['rights']=None
         if code=='BINDING': q['owner']['subjectDigest']='other'
+        if code=='SCOPE_TAG':
+            r['subject']['tag']=q['subject']['tag']='6.0.1'
+        if code=='SCOPE_BAND':
+            r['subject'].update(version='7.0.0',tag='v7.0.0',archive='OAIF-7.0.0.zip')
+            q['subject'].update(version='7.0.0',tag='v7.0.0',archive='OAIF-7.0.0.zip')
+        if code=='SCOPE_ARCHIVE':
+            r['subject']['archive']=q['subject']['archive']='OAIF-6.0.1.zip'
+        if code=='SCOPE_SHAPE':
+            r['subject'].update(version='6.0.0-beta',tag='v6.0.0-beta',archive='OAIF-6.0.0-beta.zip')
+            q['subject'].update(version='6.0.0-beta',tag='v6.0.0-beta',archive='OAIF-6.0.0-beta.zip')
+        expected='SCOPE' if code.startswith('SCOPE_') else code
         try:
             validate(r,q,'other' if code=='SCOPE' else sha,b'' if code=='ARCHIVE' else payload,{'author'})
         except ValueError as exc:
-            require(str(exc)==code,code)
+            require(str(exc)==expected,code)
         else:
             raise ValueError('FALSE_ACCEPT_'+code)
-    print('Synthetic decision consistency test and nine refusals passed')
+    print('Synthetic decision consistency test and thirteen refusals passed')
 
 
 if __name__=='__main__':
@@ -74,6 +90,9 @@ if __name__=='__main__':
         root=Path(folder)
         author_ids=read(authors)
         require(isinstance(author_ids,list) and author_ids and all(isinstance(a,str) and a.strip() for a in author_ids),'AUTHORS')
-        validate(read(root/'review-request.json'),read(packet),revision,(root/'OAIF-6.0.0.zip').read_bytes(),
+        request=read(root/'review-request.json')
+        archive_name=Path(str(request['subject'].get('archive',''))).name
+        require(archive_name==request['subject'].get('archive'),'SCOPE')
+        validate(request,read(packet),revision,(root/archive_name).read_bytes(),
                  {a.casefold().strip() for a in author_ids})
         print('Records consistent. Verify run success, reviewer identities, evidence and authority separately.')

@@ -17,7 +17,10 @@ schema = read(root/'bundle.schema.json')
 cases = index(read(root/'cases.json'),'id')
 trace = index(read(root/'trace.json'),'id')
 work = index(read(root/'work.json'),'id')
-require(manifest['version']==Path('VERSION').read_text().strip()=='6.0.0' and manifest['proposedTag']=='v6.0.0','VERSION')
+version=manifest['version']
+band='.'.join(manifest.get('format','oaif/0.0.0').rsplit('/',1)[1].split('.')[:2])
+require(version==Path('VERSION').read_text().strip() and manifest['proposedTag']=='v'+version
+        and version.startswith(band+'.'),'VERSION')
 require(manifest['format']==schema['properties']['format']['const']=='oaif/6.0.0','FORMAT')
 require(manifest['publication']=='blocked' and set(manifest['decisions'])=={'independentReview','rights','owner'}
         and all(x=='pending' for x in manifest['decisions'].values()),'AUTHORITY')
