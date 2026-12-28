@@ -70,7 +70,20 @@ def validate_language(b, schema, members, nodes):
         done[t] = size
         return size
 
+    depths = {}
+    def depth(t, path):
+        if not t.startswith('@'):
+            return 0
+        need(t in types,'UNRESOLVED')
+        need(t not in path and len(path)<64,'RECURSION')
+        if t not in depths:
+            d=types[t]
+            children=[f['type'] for f in d.get('fields',[])]
+            children.extend(d[k] for k in ('element','key','value','storage') if k in d)
+            depths[t]=1+max((depth(k,path|{t}) for k in children),default=0)
+        return depths[t]
     for t in types:
+        need(depth(t,set())<=64,'RECURSION')
         width(t)
     for m in members.values():
         t = m['type']
@@ -137,6 +150,34 @@ def validate_language(b, schema, members, nodes):
         need(r['node'] in nodes and r['powerMw']<=r['limitMw'] and r['temperatureMc']<=r['ceilingMc']
              and r['powerMw']*r['durationMs']<=1000*r['budgetMj'], 'POWER')
 
+    names(b.get('session',[]),'id')
+    for r in b.get('session',[]):
+        matches = [z for z in b.get('service',[]) if (z['member'],z['provider'])==(r['member'],r['provider'])]
+        need(len(matches)==1 and r['member'] in members,'PROVIDER')
+        provider = matches[0]
+        common = set(r['clientMajors']) & set(r['serverMajors'])
+        need(common and max(common)==r['selected']==int(c['version'].split('.')[0])
+             and set(provider['required']) <= set(r['required']) <= set(r['offered']) <= set(provider['supported']),'NEGOTIATION')
+        need(0<=r['nowNs']-r['startNs']<r['leaseNs'],'LEASE')
+        path=r['trace']
+        edges={'created':{'open'},'open':{'paused','offline','closed'},
+               'paused':{'open','closed'},'offline':{'open','closed'}}
+        need(len(path)>1 and path[0]=='created' and all(z in edges.get(a,()) for a,z in zip(path,path[1:])), 'SESSION_STATE')
+        if 'offline' in path[:-1] and path[-1]=='open':
+            need((r['resume']=='replay' and r['sequence']==r['checkpoint']+1) or
+                 (r['resume']=='snapshot' and r['sequence']>r['checkpoint']), 'RESUME')
+        need(r['attempt']<=r['maxRetries'] and (r['onFailure']=='retry' or not r['attempt']), 'RETRY_BUDGET')
+    names(b.get('link',[]),'consumer')
+    for r in b.get('link',[]):
+        a,z = (members.get(r[k]) for k in ('producer','consumer'))
+        need(a and z and a!=z and a['kind'] in ('property','event','stream') and
+             all(a.get(k)==z.get(k) for k in ('type','meaning','kind','quantity','quality','flow','range','wire')), 'LINK_TYPE')
+        need(not set(r['loss']).intersection(r['mandatory']), 'LINK_LOSS')
+        pair=(a['unit'],z['unit'])
+        expected=(1,1) if pair[0]==pair[1] else {('km/h','m/s'):(5,18),('m/s','km/h'):(18,5)}.get(pair)
+        need(expected and (r['scaleNumerator'],r['scaleDenominator'])==expected
+             and (expected==(1,1) or a['type'].startswith('float') and 'range' not in a), 'CONVERSION')
+
 
 def projection(r,m,schema):
     target = r['target']
@@ -150,7 +191,7 @@ def projection(r,m,schema):
         need(m['type']==r['datatype'],'TYPE')
     if row['syntax']=='frame-bit-width':
         frame,bit,bits=map(int,selector.split(':'))
-        need(frame<=(59 if target=='LIN' else 2047) and bit+bits<=(512 if target=='CAN FD' else 64)
+        need(m.get('wire',{}).get('order','little')=='little' and frame<=(59 if target=='LIN' else 2047) and bit+bits<=(512 if target=='CAN FD' else 64)
              and m['type']=='uint'+str(bits),'PACKING')
     if target=='Protobuf':
         need(int(selector)<2**29 and not 19000<=int(selector)<=19999 and m['type'] in
