@@ -1,6 +1,7 @@
 """OAIF 6 experimental offline verifier. No runtime qualification."""
 import copy
 import hashlib
+from language import validate_language, projection
 from decimal import Decimal
 import json
 import sys
@@ -48,22 +49,22 @@ def validate(b, schema, catalogue):
         for row in b.get(section, []):
             require(row["member"] in members, "UNKNOWN_MEMBER")
     for m in members.values():
-        if 'range' in m:
-            low,high = map(Decimal,m['range'])
-            require(m['type']=='float32' and Decimal('-3.402823466e38')<=low<=high<=Decimal('3.402823466e38'),'RANGE')
         require((m["kind"] == "operation") == (m["access"] == "invoke"), "ACCESS")
+    validate_language(b,schema,members,nodes)
+    selectors=set()
     for r in b.get("mapping", []):
+        key=(r['target'],r['edition'],r['selector'])
+        require(key not in selectors,'COLLISION')
+        selectors.add(key)
         m = members[r["member"]]
         require(not set(r["loss"]).intersection(r["mandatory"]), "MANDATORY_LOSS")
-        if r["target"] == "VSS":
+        projection(r,m,schema)
+        if r["target"] in ("VSS","KUKSA"):
             require(m["kind"] == "property", "KIND")
-            leaf = catalogue.get(r["edition"], {}).get(r["selector"])
+            leaf = catalogue.get("4.0", {}).get(r["selector"])
             require(leaf is not None, "UNKNOWN_LEAF")
             require(all(leaf[k] == r[k] for k in ("datatype", "meaning", "unit")), "LEAF_MISMATCH")
             require(m["type"] == "float32" and m["access"] == "read", "TYPE")
-        else:
-            require(m["kind"] == "event" and r["edition"] == "1.0", "EVENT")
-            require(m["type"] == r["datatype"] and "delivery" in r["loss"], "EVENT_LOSS")
         require(all(m[k] == r[k] for k in ("unit", "meaning")), "SEMANTIC_DRIFT")
     for r in b.get("service", []):
         require(r["discovered"] and r["authorized"] and not r["revoked"], "DENIED")
@@ -110,6 +111,8 @@ def validate(b, schema, catalogue):
 def compare(old, new):
     a, b = old["contract"], new["contract"]
     require(a["id"] == b["id"], "IDENTITY")
+    if a.get("types",[]) != b.get("types",[]):
+        return "BREAKING"
     after = index(b["members"], "name")
     return "BREAKING" if any(after.get(m["name"]) != m for m in a["members"]) else "COMPATIBLE"
 

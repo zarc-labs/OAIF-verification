@@ -16,12 +16,12 @@ def migrate(source, meanings):
         require(set(item)=={'kind','type','access','unit','range'} and
                 item['kind']=='property' and item['access']=='read' and item['type']=='float32','UNMAPPED')
         members.append(dict(item,name=name,meaning=meanings[name]))
-    return {'format':'oaif/6.0.0-dev','contract':{'id':source['id'],'version':source['version'],
+    return {'format':'oaif/6.0.0','contract':{'id':source['id'],'version':source['version'],
              'description':source['description'],'members':members}}
 
 
 def restore(new, meanings):
-    require(set(new)=={'format','contract'} and new['format']=='oaif/6.0.0-dev','EXTRA')
+    require(set(new)=={'format','contract'} and new['format']=='oaif/6.0.0','EXTRA')
     old = deepcopy(new['contract'])
     members = old.pop('members')
     old['members'] = {}
