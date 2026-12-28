@@ -126,12 +126,15 @@ jobs:
               return subprocess.check_output(["git", "-C", path, "rev-parse", ref], text=True).strip()
           spec = pathlib.Path("specification")
           manifest = json.loads((spec / "edition6/release.json").read_text())
-          if (spec / "VERSION").read_text().strip() != "6.0.0" or manifest["version"] != "6.0.0" or manifest["format"] != "oaif/6.0.0":
+          edition = manifest["version"]
+          band = ".".join(manifest["format"].rsplit("/", 1)[1].split(".")[:2])
+          if (spec / "VERSION").read_text().strip() != edition or manifest["proposedTag"] != "v" + edition \
+                  or not edition.startswith(band + ".") or manifest["format"] != "oaif/6.0.0":
               raise SystemExit("OAIF main is not the selected demonstration edition")
           verifier = git("verification", "HEAD")
           record = {
               "schema": "zarc.oaif6-main-integration/1",
-              "edition": "6.0.0",
+              "edition": edition,
               "specification": git("specification", "HEAD"),
               "specification_tree": git("specification", "HEAD^{tree}"),
               "verifier": verifier,
