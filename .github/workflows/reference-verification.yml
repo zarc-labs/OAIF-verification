@@ -93,3 +93,77 @@ jobs:
           node "$data/peer.mjs"
       - name: Exercise all released normative declaration roles
         run: node verification/candidate/campaign.mjs candidate
+  edition-six-main:
+    name: OAIF 6 main integration and Genesis contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: verification
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: zarc-labs/OAIF
+          ref: refs/heads/main
+          path: specification
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.16'
+      - name: Install edition-six verifier dependencies
+        run: |
+          python -m pip install -r verification/edition6/requirements.txt
+          python -m pip check
+      - name: Record actual main identities before execution
+        run: |
+          mkdir -p evidence
+          python - <<'PY'
+          import json, pathlib, subprocess
+          def git(path, ref):
+              return subprocess.check_output(["git", "-C", path, "rev-parse", ref], text=True).strip()
+          spec = pathlib.Path("specification")
+          manifest = json.loads((spec / "edition6/release.json").read_text())
+          if (spec / "VERSION").read_text().strip() != "6.0.0" or manifest["version"] != "6.0.0" or manifest["format"] != "oaif/6.0.0":
+              raise SystemExit("OAIF main is not the selected demonstration edition")
+          verifier = git("verification", "HEAD")
+          record = {
+              "schema": "zarc.oaif6-main-integration/1",
+              "edition": "6.0.0",
+              "specification": git("specification", "HEAD"),
+              "specification_tree": git("specification", "HEAD^{tree}"),
+              "verifier": verifier,
+              "verifier_tree": git("verification", "HEAD^{tree}"),
+              "manifest_verifier": manifest["dependencies"]["verifier"],
+              "manifest_verifier_matches_tested_revision": manifest["dependencies"]["verifier"] == verifier,
+              "publication": manifest["publication"],
+              "decisions": manifest["decisions"],
+              "scope": "MAIN_INTEGRATION_REFERENCE_CHECK_NOT_RELEASE_ADMISSION",
+              "independent_implementation": "NOT_ESTABLISHED",
+              "runtime_qualification": "NOT_RUN",
+              "acceptance": "NOT_RUN",
+          }
+          pathlib.Path("evidence/identity.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+          print(json.dumps(record, sort_keys=True))
+          PY
+      - name: Exercise all edition-six semantic vectors and the integrated profile
+        run: |
+          set -euo pipefail
+          python verification/edition6/check.py test specification/edition6 evidence/vectors.json | tee evidence/vectors.log
+          python verification/edition6/integrated.py specification/edition6 | tee evidence/profile.log
+          python verification/edition6/review.py test | tee evidence/synthetic-decision-controls.log
+      - name: Verify the Genesis zonal and migrated temperature declarations
+        run: |
+          set -euo pipefail
+          python verification/edition6/check.py validate specification/edition6 specification/edition6/genesis-zonal.json | tee evidence/genesis.digest
+          python verification/edition6/check.py validate specification/edition6 specification/edition6/migrated-temperature.json | tee evidence/migrated-temperature.digest
+          python verification/edition6/check.py diff specification/edition6 specification/edition6/genesis-zonal.json specification/edition6/genesis-zonal.json | tee evidence/genesis-identity.diff
+          test "$(cat evidence/genesis-identity.diff)" = COMPATIBLE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: OAIF-6-main-integration
+          path: evidence/
+          if-no-files-found: error
