@@ -15,3 +15,9 @@ The workflow checks out the identified OAIF revision in a disposable directory, 
 - Do not use proprietary SDKs, standards text or other third-party material without the applicable rights. The source and notices are carried from the pinned predecessor; this is not a rights-clearance record.
 - A successful reference campaign must record the exact revision actually executed, resolved dependencies, individual outcomes and limitations. Results from another revision do not qualify a new one.
 - Do not copy generated SDK outputs, build objects, environment caches or production data into this repository.
+
+## OAIF 6 main integration
+
+The active demonstration edition is the OAIF 6.0.0 specification candidate on OAIF `main`. The `edition-six-main` job in the existing reference-verification workflow checks the current OAIF main tree with the verifier revision actually checked out by GitHub. It records both exact commit and tree identities, the declaration's verifier pin and whether that pin matches the tested revision, and the unchanged publication decisions. It runs the edition-six admission vectors, integrated profile and synthetic decision refusal controls, then validates the Genesis zonal declaration and migrated temperature declaration. The retained edition-four and predecessor jobs are historical regression exercises, not a second demonstration authority.
+
+This cross-main integration job is separate from the specification repository's exact-pinned candidate review. Its evidence is not an independent implementation, publication approval, deployment or device qualification. If the two verifier identities differ, the artifact explicitly records that distinction; the result never substitutes for the exact release pin.
