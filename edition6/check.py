@@ -1,6 +1,7 @@
 """OAIF 6 experimental offline verifier. No runtime qualification."""
 import copy
 import hashlib
+from decimal import Decimal
 import json
 import sys
 from pathlib import Path
@@ -47,6 +48,9 @@ def validate(b, schema, catalogue):
         for row in b.get(section, []):
             require(row["member"] in members, "UNKNOWN_MEMBER")
     for m in members.values():
+        if 'range' in m:
+            low,high = map(Decimal,m['range'])
+            require(m['type']=='float32' and Decimal('-3.402823466e38')<=low<=high<=Decimal('3.402823466e38'),'RANGE')
         require((m["kind"] == "operation") == (m["access"] == "invoke"), "ACCESS")
     for r in b.get("mapping", []):
         m = members[r["member"]]
