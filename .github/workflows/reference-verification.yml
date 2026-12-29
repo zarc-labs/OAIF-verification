@@ -162,8 +162,20 @@ jobs:
           set -euo pipefail
           python verification/edition6/check.py validate specification/edition6 specification/edition6/genesis-zonal.json | tee evidence/genesis.digest
           python verification/edition6/check.py validate specification/edition6 specification/edition6/migrated-temperature.json | tee evidence/migrated-temperature.digest
-          python verification/edition6/check.py diff specification/edition6 specification/edition6/genesis-zonal.json specification/edition6/genesis-zonal.json | tee evidence/genesis-identity.diff
-          test "$(cat evidence/genesis-identity.diff)" = COMPATIBLE
+          # The comparator must not be called on these two documents, and the previous step's claim was
+          # unreachable: compare() requires equal contract ids (check.py:125) while these declarations carry
+          # org.example.genesis.zonal and org.example.cabin_temperature, and any edit inside one document's
+          # contract is refused before comparison by its own placement seal (check.py:88 re-digests the
+          # contract and requires every placement row to name that digest). So the former
+          # "diff genesis-zonal.json against genesis-zonal.json" + "test ... = COMPATIBLE" could not go red
+          # for any input, valid or corrupt. What these artefacts do prove is that they are two distinct
+          # canonical contracts, so that is what is asserted here: each leg yields a well-formed content
+          # digest and the two digests differ. Pointing either leg back at the same file - the defect this
+          # step contained - now turns the leg red, and the comparator's own COMPATIBLE/BREAKING limbs stay
+          # under test in check.py test, which the previous step runs.
+          grep -Eq '^sha256:[0-9a-f]{64}$' evidence/genesis.digest
+          grep -Eq '^sha256:[0-9a-f]{64}$' evidence/migrated-temperature.digest
+          test "$(cat evidence/genesis.digest)" != "$(cat evidence/migrated-temperature.digest)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
