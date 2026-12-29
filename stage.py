@@ -10,6 +10,19 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parent
 
+LOCK_FORMAT = "oaif-verification.source-lock"
+LOCK_REPOSITORY = "zarc-labs/OAIF"
+PROFILE_COUNT = 50
+PROFILE_FIELDS = ("id", "profile", "profile_version", "exercise_kind", "state",
+                  "evidence_basis", "qualification", "qualification_state", "scope")
+# The archive is a frozen historical record: every profile is an executable slice that this
+# repository's tooling never qualified. Those two fields carry the limitation itself, so a
+# rewritten value has to be refused rather than reported as a verified lock.
+PROFILE_LIMITATION = {"state": {"EXECUTABLE_SLICE"},
+                      "qualification_state": {"NOT_ASSESSED_BY_REFERENCE_TOOL"},
+                      "exercise_kind": {"NATIVE", "PEER"},
+                      "evidence_basis": {"HOST_BINDING_ONLY", "ABSENCE_REFUTED"}}
+
 
 def git(root: Path, *args: str) -> bytes:
     return subprocess.check_output(["git", "-C", str(root), *args], timeout=30)
@@ -22,13 +35,29 @@ def identity(data: bytes) -> tuple[str, str, int]:
 
 def manifest_paths(lock: dict) -> list[tuple[str, bytes]]:
     """Read closed, safe paths and exact bytes from the transferred source set."""
-    if lock["format"] != "oaif-verification.source-lock":
+    if lock["format"] != LOCK_FORMAT:
         raise ValueError("unrecognized transfer lock")
+    if lock.get("repository") != LOCK_REPOSITORY:
+        raise ValueError("the transfer lock does not name the pinned upstream repository")
+    if not isinstance(lock.get("scope"), str) or not lock["scope"].strip():
+        raise ValueError("the transfer lock must record the historical scope limitation")
     if not re.fullmatch(r"[0-9a-f]{40}", lock["origin_revision"]) or not re.fullmatch(
             r"[0-9a-f]{40}", lock["origin_tree"]):
         raise ValueError("source identities must be exact Git object names")
-    if len(lock["native_profiles"]) != 50 or len({row["profile"] for row in lock["native_profiles"]}) != 50:
+    profiles = lock["native_profiles"]
+    if not isinstance(profiles, list) or any(not isinstance(row, dict) for row in profiles):
+        raise ValueError("every native reference profile must be a recorded object")
+    if len(profiles) != PROFILE_COUNT or len({row.get("profile") for row in profiles}) != PROFILE_COUNT \
+            or len({row.get("id") for row in profiles}) != PROFILE_COUNT:
         raise ValueError("the historical native profile archive is incomplete")
+    for row in profiles:
+        for field in PROFILE_FIELDS:
+            value = row.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"incomplete native reference profile record: {field}")
+        for field, allowed in PROFILE_LIMITATION.items():
+            if row[field] not in allowed:
+                raise ValueError(f"native reference profile {field} contradicts the recorded limitation")
     rows = lock["files"]
     names = [row["path"] for row in rows]
     if names != sorted(set(names)) or not names:

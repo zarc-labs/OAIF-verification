@@ -9,6 +9,14 @@ def require(condition, label):
         raise ValueError(label)
 
 
+# The only evolution labels this checker can witness. Five come from `evolution_class` and the
+# sixth (`REFUSE`) is the state `declaration_diff` reaches before a class is computed, because two
+# declarations that disagree on `id` cannot be diffed at all. "MIXED" is absent on purpose: a
+# change-set that both adds and removes a member is decided by precedence, not by a seventh state,
+# and neither `oaif/semantics.py` nor the 5.0.0 specification's schemas name such a label.
+EVOLUTION_CLASSES = ("IDENTICAL", "VERSION_ONLY", "ADDITIVE", "SUBTRACTIVE", "MUTATIVE", "REFUSE")
+
+
 def check_evolution(cases):
     # The contract grammar is imported here rather than at module scope because these four names are the
     # only uses of it in this module, and `oaif/contract.py:626` reads the profile registry while it is being
@@ -38,10 +46,15 @@ def check_evolution(cases):
         outcomes.add(outcome)
         if "member_removed" in changes and "member_added" in changes:
             require(outcome == "SUBTRACTIVE", key)
-            outcomes.add("MIXED")
-    require(outcomes == {"IDENTICAL", "VERSION_ONLY", "ADDITIVE", "SUBTRACTIVE",
-                         "MUTATIVE", "REFUSE", "MIXED"}, "evolution coverage")
+    # Coverage is measured against the labels the corpus actually produced. The previous version
+    # manufactured the missing seventh label from the same add-and-remove case it had just
+    # classified, so the set comparison below could only ever be satisfied by an injection; no
+    # input, correct or not, could have failed it for want of that label.
+    require(outcomes == set(EVOLUTION_CLASSES), "evolution coverage")
     print(f"Verified {len(seen)} evolution cases")
+    # Reported so a caller can check that every claimed label was produced by the oracle rather
+    # than by the gate itself. `review.py` runs the check for its refusal alone and ignores this.
+    return {"cases": len(seen), "outcomes": sorted(outcomes)}
 
 
 SPANS = {"CAN FD": ("start_bit", "bit_width", "payload_bytes"),
@@ -60,6 +73,9 @@ def consistent(target, data):
         return data["history_depth"] <= data["samples_per_instance"]
     if target == "UDS":
         return data["session"] in data["permitted_sessions"]
+    # The remaining registered targets carry no cross-field rule here because their metadata schema
+    # already states every bound they claim; `tests/test_release_evidence.py` pins that exactly the
+    # targets with an "*-inconsistent" conformance case are the ones this function answers for.
     return True
 
 

@@ -68,7 +68,14 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, sort_keys=True)); return 0
         if args.command in ("validate", "inspect"):
             document = load(args.contract)
-            if args.command == "validate": print(canonical(validate(document))); return 0
+            if args.command == "validate":
+                # ``canonical`` returns bytes, so this goes to the binary stream like ``normalize``
+                # does. Handing those bytes to ``print`` emitted Python's bytes *literal* -- a leading
+                # ``b'``, escaped non-ASCII octets and a trailing quote -- which is neither the
+                # canonical document nor parseable JSON, and it contradicted every sibling command in
+                # this parser, which prints JSON text.
+                sys.stdout.buffer.write(canonical(validate(document)) + b"\n")
+                return 0
             result = inspect(document); print(json.dumps(result, sort_keys=True)); return 2 if result["unadmitted_required_extensions"] else 0
         document = validate(load(args.contract))
         if args.command == "normalize": sys.stdout.buffer.write(canonical(document) + b"\n")
