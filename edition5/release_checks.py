@@ -2,8 +2,6 @@
 import hashlib
 import json
 from pathlib import Path
-from oaif.contract import InvalidContract, validate
-from oaif.semantics import declaration_diff, evolution_class
 
 
 def require(condition, label):
@@ -12,6 +10,14 @@ def require(condition, label):
 
 
 def check_evolution(cases):
+    # The contract grammar is imported here rather than at module scope because these four names are the
+    # only uses of it in this module, and `oaif/contract.py:626` reads the profile registry while it is being
+    # imported: a module-level import therefore made every check below unimportable outside a full
+    # specification tree, which is the mechanical reason the decision-record verifier could never be reached
+    # from a plain checkout (issue #14). The refusal vocabulary is unchanged -- `InvalidContract` still bounds
+    # an un-diffable pair -- and no caller of this function passes or receives anything different.
+    from oaif.contract import InvalidContract, validate
+    from oaif.semantics import declaration_diff, evolution_class
     seen = set()
     outcomes = set()
     for case in cases:
@@ -57,13 +63,21 @@ def consistent(target, data):
     return True
 
 
-def check_decisions(directory, revision, verifier, manual):
-    """Check record consistency. Human authority is assessed in the evidence review."""
+def check_decisions(directory, revision, verifier, manual, expected_version="5.0.0"):
+    """Check record consistency. Human authority is assessed in the evidence review.
+
+    `expected_version` is the edition the record set declares. The default is the exact literal this gate
+    hard-coded before issue #14, so every existing caller -- including the only live one, `review.py` -- keeps
+    the verdict it returns today, and a record set from another edition is still refused as a target mismatch.
+    A caller that has genuinely moved eras names the version it means; nothing defaults forward, and no value
+    of this parameter grants anything. The refusal limbs, the required record set and the returned fields are
+    unchanged, and the `publication_authorized_by_automation` field stays a hard `False` on the pass path.
+    """
     directory = Path(directory)
     with (directory / "decisions.json").open(encoding="utf-8") as stream:
         doc = json.load(stream)
     require(doc["revision"] == revision and doc["verifier"] == verifier
-            and doc["version"] == "5.0.0", "decision target mismatch")
+            and doc["version"] == expected_version, "decision target mismatch")
     records = doc["decisions"]
     require(set(records) == {"WP08", "WP09", "WP11"} | set(manual), "decision coverage")
     for key, row in records.items():
