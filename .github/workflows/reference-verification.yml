@@ -26,6 +26,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12.16'
+      - name: Verify the transfer lock guards fail closed
+        run: python -B verification/edition6/test_stage.py
       - id: origin
         run: |
           python -B verification/stage.py
@@ -93,6 +95,63 @@ jobs:
           node "$data/peer.mjs"
       - name: Exercise all released normative declaration roles
         run: node verification/candidate/campaign.mjs candidate
+  edition-five:
+    name: Pinned OAIF 5 checker regression suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      SPEC_REVISION: f449a24253748631d7f4e4328a13a9897238bc16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: verification
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: zarc-labs/OAIF
+          ref: ${{ env.SPEC_REVISION }}
+          path: spec
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.16'
+      - name: Install the pinned edition-five review dependencies
+        run: |
+          python -m pip install -r verification/edition5/requirements.txt
+          python -m pip check
+      - name: Overlay the edition-five checker onto the exact 5.0.0 specification tree
+        working-directory: spec
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SPEC_REVISION"
+          test "$(git status --porcelain --untracked-files=all)" = ""
+          test "$(cat VERSION)" = "5.0.0"
+          # The pinned release tree carries no checker of its own, so every assertion below runs
+          # this repository's edition5 sources rather than a copy taken from the specification.
+          test ! -e oaif && test ! -e tests && test ! -e review.py && test ! -e release_checks.py
+          cp -R ../verification/edition5/oaif ../verification/edition5/tests \
+                ../verification/edition5/review.py ../verification/edition5/release_checks.py .
+          cmp oaif/contract.py ../verification/edition5/oaif/contract.py
+          cmp tests/test_wire_encoding.py ../verification/edition5/tests/test_wire_encoding.py
+          test "$(find tests -name 'test_*.py' | wc -l)" = 17
+      - name: Exercise every edition-five regression vector
+        working-directory: spec
+        run: |
+          set -euo pipefail
+          # A discovery failure must not read as green: the measured census of this suite at this
+          # specification revision is 249 tests, the same floor edition5/review.py enforces.
+          SPEC="$PWD" python -B - <<'PY'
+          import sys, unittest
+          suite = unittest.defaultTestLoader.discover("tests")
+          result = unittest.TextTestRunner(verbosity=1).run(suite)
+          if not result.wasSuccessful():
+              sys.exit(f"edition-five suite failed: {len(result.failures)} failures, "
+                       f"{len(result.errors)} errors")
+          if result.testsRun < 249:
+              sys.exit(f"edition-five suite shrank to {result.testsRun} tests (floor 249)")
+          print(f"Ran {result.testsRun} edition-five tests at the pinned 5.0.0 tree")
+          PY
   edition-six-main:
     name: OAIF 6 main integration and Genesis contract
     runs-on: ubuntu-24.04
@@ -113,6 +172,19 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12.16'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.23.5'
+      - name: Verify the bench notification reader rejects every malformed frame
+        # consumer.mjs is reached only from wire.py, which needs uprotocol and a provisioned
+        # bench root and so runs on no job here; without this step none of its framing
+        # assertions is ever executed. It runs before the dependency install so a pip problem
+        # cannot hide a reader regression.
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          node --version | tee evidence/consumer-node.version
+          node verification/edition6/test_consumer.mjs | tee evidence/consumer-framing.log
       - name: Install edition-six verifier dependencies
         run: |
           python -m pip install -r verification/edition6/requirements.txt
@@ -176,6 +248,24 @@ jobs:
           grep -Eq '^sha256:[0-9a-f]{64}$' evidence/genesis.digest
           grep -Eq '^sha256:[0-9a-f]{64}$' evidence/migrated-temperature.digest
           test "$(cat evidence/genesis.digest)" != "$(cat evidence/migrated-temperature.digest)"
+          # The bundle digests above can still differ when the two documents share one contract section
+          # and disagree only outside it, so the distinct-contract claim this step publishes is measured
+          # on the contract itself: two distinct contract ids and two distinct canonical contracts.
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, "verification/edition6")
+          from check import digest, read
+          bundles = {name: read(f"specification/edition6/{name}.json")
+                     for name in ("genesis-zonal", "migrated-temperature")}
+          contracts = [bundle["contract"] for bundle in bundles.values()]
+          ids = sorted(c["id"] for c in contracts)
+          if len(set(ids)) != 2:
+              raise SystemExit(f"the two declarations are not distinct contracts: {ids}")
+          if len({digest(c) for c in contracts}) != 2:
+              raise SystemExit("the two declarations carry the same canonical contract")
+          for name, bundle in bundles.items():
+              print(name, bundle["contract"]["id"], digest(bundle["contract"]))
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

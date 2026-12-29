@@ -10,12 +10,23 @@ member of one contract under one declared encoding, reviewed only.
 """
 import copy
 import json
+import sys
 import unittest
+from unittest.mock import patch
 
+from jsonschema import Draft202012Validator
+
+from oaif import catalog as binding_catalog
 from oaif import wire
 from oaif.artifacts import REVIEW_VALUE_FORMAT
-from oaif.contract import (PRIMITIVES, ROOT, InvalidContract, canonical, check_range,
+from oaif.contract import (PRIMITIVES, ROOT, SOFT_PINS, InvalidContract, canonical, check_range,
                            digest, load, validate)
+# Both spellings are tried because discovery and `python -m unittest tests.<mod>` put different
+# directories on the path. The CLI probe in CatalogCensus is bounded (OAIF-QA-020).
+try:
+    from probe_bounds import CLI_BOUND_SECONDS, run_bounded
+except ImportError:
+    from tests.probe_bounds import CLI_BOUND_SECONDS, run_bounded
 
 PLAN_SCHEMA = ROOT / "schemas" / "wire-plan.schema.json"
 INTERFACE_SCHEMA = ROOT / "schemas" / "interface.schema.json"
@@ -796,7 +807,6 @@ class WireEncoding(unittest.TestCase):
         # this slice's registry actually implements.
         rows = self.catalog["entries"]
         wire_rows = [e for e in rows if e["exercise_kind"] == "WIRE"]
-        remaining = [e for e in rows if e["state"] != "EXECUTABLE_SLICE"]
         labelled = {e["profile"] for e in wire_rows}
         self.assertEqual(labelled, set(wire.PROFILES),
                          "the published record and the wire registry no longer name the same slices")
@@ -809,14 +819,21 @@ class WireEncoding(unittest.TestCase):
                                  f"a wire profile is also claimed as {kind} exercise evidence")
         self.assertEqual({e["state"] for e in wire_rows}, {"EXECUTABLE_SLICE"})
         self.assertEqual({e["profile_version"] for e in wire_rows}, {wire.PROFILE_VERSION})
-        # A wire row states a concrete bounded scope, never the placeholder a planned target
-        # carries, and never the authority vocabulary of another exercise class.
-        placeholder = {e["scope"] for e in remaining}
-        self.assertEqual({e["scope"] for e in rows if e["state"] == "PLANNED_NOT_TESTED"}, placeholder)
+        # A wire row states a concrete bounded scope, never a word that stands in for one. The
+        # comparison has to be against a vocabulary that can actually fire: `catalog.entries()`
+        # refuses every row that is not an EXECUTABLE_SLICE, so this register carries no planned
+        # target, and the placeholder set an earlier revision read off those rows was empty by
+        # construction -- `assertNotIn(e["scope"], placeholder)` then passed for every input the
+        # suite could name, and its companion equality compared two spellings of one empty set.
+        # The live vocabulary for "reads like a declaration, binds nothing" is
+        # ``contract.SOFT_PINS``, applied by ``contract.pinned()`` at oaif/contract.py:714; it is
+        # widened here to the retired exercise classes and the completion status this slice reports.
+        unbound = set(SOFT_PINS) | {"planned", "planned not tested", "declarative only",
+                                    "model syntax", "native abi", "not assessed"}
         for e in wire_rows:
             with self.subTest(row=e["id"]):
                 self.assertEqual(sorted(e), sorted(CATALOG_FIELDS))
-                self.assertNotIn(e["scope"], placeholder)
+                self.assertNotIn(" ".join(e["scope"].split()).casefold(), unbound)
                 self.assertEqual(self.plan(e["profile"])["technology"], wire.PROFILES[e["profile"]][1])
                 self.assertTrue(e["scope"].strip() and e["qualification"].strip())
         # The register enumerates targets instead of restating one claim: every wire row keeps
@@ -856,6 +873,114 @@ class WireEncoding(unittest.TestCase):
 
     def produce(self, profile):
         return wire.encode(self.doc, self.plan(profile), str(wire.MAX_U32), **self.context(profile))
+
+
+CATALOG_SCHEMA = ROOT / "schemas" / "binding-catalog.schema.json"
+
+
+class CatalogCensus(unittest.TestCase):
+    """Every guard `oaif/catalog.py` publishes a census from is shown reachable.
+
+    `summary()` used to restate its own counts as literals -- `model_slices: 0`,
+    `planned_not_tested: 0`, `fully_qualified: 0`, `remaining: []` -- and the only assertions the
+    register drew about a planned target were computed against rows that `entries()` provably
+    refuses, so those assertions could not go red for any input. The census is worth publishing
+    only if the guards behind it fire, so each one is shown firing here on a register the schema
+    itself accepts, and each count is shown moving with the table it reads.
+    """
+
+    def mutated(self, change):
+        """One mutation of the published register, with its schema verdict recorded first.
+
+        The schema check is the positive control: if `structural()` refused the document, the
+        refusal below would prove nothing about the guard under test.
+        """
+        document = copy.deepcopy(load(CATALOG))
+        change(document)
+        schema = json.loads(CATALOG_SCHEMA.read_text(encoding="utf-8"))
+        errors = sorted(Draft202012Validator(schema).iter_errors(document), key=lambda e: e.json_path)
+        self.assertEqual([e.message for e in errors], [],
+                         "the mutation left the register schema-invalid, so entries() never ran")
+        with patch.object(binding_catalog, "load", return_value=document):
+            with self.assertRaises(InvalidContract) as caught:
+                binding_catalog.entries()
+        return str(caught.exception)
+
+    def planned_row(self, document):
+        """Append a schema-admitted target this slice does not implement."""
+        row = copy.deepcopy(document["entries"][0])
+        row.update(id="PLANNED-MODEL-SYNTAX", name="Model syntax slice", state="PLANNED_NOT_TESTED",
+                   profile=None, profile_version=None, exercise_kind=None,
+                   evidence_basis="NO_SLICE_RECORDED")
+        document["entries"].append(row)
+
+    def test_ca_refuses_a_row_that_is_not_a_shipped_wire_slice(self):
+        # This is the guard whose absence made the old planned-target assertions vacuous: a row the
+        # schema admits as PLANNED_NOT_TESTED has to be refused by the catalog check itself.
+        self.assertIn("only shipped declarative wire mappings", self.mutated(self.planned_row))
+
+    def test_ca_refuses_a_duplicate_technology_identity(self):
+        self.assertIn("duplicate technology ID",
+                      self.mutated(lambda d: d["entries"].append(copy.deepcopy(d["entries"][1]))))
+
+    def test_ca_refuses_a_register_missing_a_registry_profile(self):
+        # Dropping a row is schema-valid: `minItems` bounds the list, not its coverage of the
+        # registry, so only the census comparison notices that an implemented profile went unlisted.
+        self.assertIn("wire profile registry mismatch", self.mutated(lambda d: d["entries"].pop(0)))
+
+    def test_ca_refuses_a_register_frozen_on_another_grammar(self):
+        # `profile_version` is a `const` in the schema, so a register cannot carry a stale grammar
+        # token past `structural()`. The live rule is the other direction: the register stays at the
+        # grammar it was authored for, and a checker that moved its grammar identity has to notice
+        # the register no longer describes it.
+        original = binding_catalog.PROFILE_VERSION
+        self.addCleanup(setattr, binding_catalog, "PROFILE_VERSION", original)
+        binding_catalog.PROFILE_VERSION = "9.9.9"
+        with self.assertRaises(InvalidContract) as caught:
+            binding_catalog.entries()
+        self.assertIn("wire profile version or exercise category mismatch", str(caught.exception))
+
+    def test_ca_summary_counts_are_measured_not_declared(self):
+        rows = binding_catalog.entries()
+        result = binding_catalog.summary(include_remaining=True)
+        self.assertEqual(result["catalog_entries"], len(rows))
+        self.assertEqual(result["executable_slices"], len(rows))
+        self.assertEqual(result["wire_slices"], len({row["profile"] for row in rows}))
+        self.assertEqual(result["planned_not_tested"], 0)
+        self.assertEqual(result["remaining"], [])
+        self.assertEqual(result["completion"], "DECLARATIVE_ONLY")
+        # The two slice counts read the registry leaf, so a group added there moves the published
+        # census. A literal zero could not, which is the claim this assertion pins.
+        original = binding_catalog.PROFILE_GROUPS
+        self.addCleanup(setattr, binding_catalog, "PROFILE_GROUPS", original)
+        binding_catalog.PROFILE_GROUPS = dict(original, MODEL={"dbc_signal_u32": ("model", "DBC")},
+                                              NATIVE={"c_abi_u32": ("native", "C ABI")})
+        moved = binding_catalog.summary()
+        self.assertEqual((moved["model_slices"], moved["native_slices"], moved["wire_slices"]),
+                         (1, 1, len(rows)),
+                         "the census no longer follows the registry it reports on")
+        # No row of this register is qualified by a decision record, and the published
+        # qualification says so in the same vocabulary the schema admits.
+        self.assertEqual(result["qualification"], binding_catalog.NOT_ASSESSED_BY_REFERENCE_TOOL)
+        self.assertNotEqual(result["qualification"], binding_catalog.QUALIFIED_BY_DECISION_RECORD)
+        self.assertEqual(result["fully_qualified"], 0)
+
+    def test_ca_binding_catalog_cli_reports_the_census_and_refuses_completion(self):
+        # `--require-complete` is honest rather than inert: this slice reports DECLARATIVE_ONLY, so
+        # the flag refuses, and the published document is the census either way.
+        def invoke(*extra):
+            return run_bounded([sys.executable, "-m", "oaif", "binding-catalog", *extra],
+                               cwd=ROOT, capture_output=True, text=True, bound=CLI_BOUND_SECONDS)
+        plain = invoke()
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        published = json.loads(plain.stdout)
+        self.assertEqual(published, binding_catalog.summary())
+        self.assertNotIn("remaining", published)
+        with_remaining = json.loads(invoke("--remaining").stdout)
+        self.assertEqual(with_remaining["remaining"], [])
+        strict = invoke("--require-complete")
+        self.assertEqual(strict.returncode, 2)
+        self.assertEqual(json.loads(strict.stdout), published)
 
 
 if __name__ == "__main__":

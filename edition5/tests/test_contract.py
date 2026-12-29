@@ -1,6 +1,7 @@
 import copy
 from pathlib import Path
 import sys
+import json
 import tempfile
 import unittest
 
@@ -77,6 +78,33 @@ class Positive(unittest.TestCase):
         for claim in ("exceeded its 1s bound","import time; time.sleep(600)","child killed and reaped"):
             with self.subTest(claim=claim):
                 self.assertIn(claim,report)
+
+    def test_cli_validate_writes_the_canonical_document(self):
+        """``validate`` publishes the canonical bytes, not Python's rendering of them.
+
+        ``contract.canonical()`` returns ``bytes``. The ``validate`` limb handed those bytes to
+        ``print``, which emitted a bytes *literal* -- ``b'{"description":"Reports the current
+        cabin temperature."...}'`` -- so the documented command produced text no JSON reader
+        accepts (``json.loads`` refuses it at character 0) while ``normalize``, on the very same
+        document and through the same validator, produced exactly the canonical document. The two
+        commands differ in one respect only: ``normalize`` writes to ``sys.stdout.buffer``. This
+        pins the published form of both, and the digest agreement that makes the claim a
+        round-trip rather than a shape check.
+        """
+        def run(*args):
+            return run_bounded([sys.executable,"-m","oaif",*args],cwd=ROOT,capture_output=True,
+                               text=True,bound=CLI_BOUND_SECONDS)
+        document = fixture()
+        canonical_text = canonical(validate(document)).decode("utf-8")
+        for command in ("validate","normalize"):
+            with self.subTest(command=command):
+                result = run(command,"examples/temperature.yaml")
+                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertFalse(result.stdout.startswith("b'"),
+                                 f"{command} emitted a Python bytes repr instead of the document")
+                emitted = json.loads(result.stdout)
+                self.assertEqual(emitted,json.loads(canonical_text))
+                self.assertEqual(digest(emitted),digest(document))
 
 class Rejections(unittest.TestCase):
     def refuse(self, d):

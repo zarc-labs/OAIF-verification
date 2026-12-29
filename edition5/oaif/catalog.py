@@ -3,6 +3,10 @@ from .contract import data_path, digest, fail, load, structural, validate
 from .profile_registry import ALL_PROFILES, PROFILE_GROUPS, PROFILE_VERSION, WIRE_PROFILES
 
 NOT_ASSESSED_BY_REFERENCE_TOOL = "NOT_ASSESSED_BY_REFERENCE_TOOL"
+# The other state `schemas/binding-catalog.schema.json` admits for a row's own qualification
+# record. Named here because `summary` counts it rather than assuming no row carries it, and
+# bound to the schema enum by `tests/test_wire_encoding.py` so the two cannot drift apart.
+QUALIFIED_BY_DECISION_RECORD = "QUALIFIED_BY_DECISION_RECORD"
 
 
 def entries() -> list[dict]:
@@ -25,18 +29,31 @@ def entries() -> list[dict]:
 
 def summary(include_remaining: bool = False) -> dict:
     rows = entries()
+    # Every count below is measured off the register it reports on, so the census moves with the
+    # data instead of being re-declared beside it. The published values are unchanged for the
+    # shipped catalog: one EXECUTABLE_SLICE row per wire profile, no model or native slice in the
+    # registry leaf, and no row qualified by a decision record. `completion` stays a stated policy
+    # rather than a count -- this slice ships declarative mappings only, so `--require-complete` on
+    # the CLI is a refusal by design, which `tests/test_wire_encoding.py` pins.
+    qualified = [row for row in rows if row["qualification_state"] == QUALIFIED_BY_DECISION_RECORD]
     result = {
         "catalog_entries": len(rows),
-        "executable_slices": len(rows),
+        "executable_slices": len([row for row in rows if row["state"] == "EXECUTABLE_SLICE"]),
         "wire_slices": len(WIRE_PROFILES),
-        "model_slices": 0,
-        "native_slices": 0,
-        "planned_not_tested": 0,
-        "fully_qualified": 0,
+        "model_slices": len(PROFILE_GROUPS.get("MODEL", ())),
+        "native_slices": len(PROFILE_GROUPS.get("NATIVE", ())),
+        "planned_not_tested": len([row for row in rows if row["state"] == "PLANNED_NOT_TESTED"]),
+        "fully_qualified": len(qualified),
         "completion": "DECLARATIVE_ONLY",
-        "qualification": "NOT_ASSESSED_BY_REFERENCE_TOOL",
+        "qualification": (NOT_ASSESSED_BY_REFERENCE_TOOL
+                          if len(qualified) != len(rows) else "FULLY_QUALIFIED_REGISTER"),
         "external_qualification": "NOT_CLAIMED",
     }
     if include_remaining:
-        result["remaining"] = []
+        # Read off the register rather than restated as a constant. `entries()` refuses every row
+        # whose state is not EXECUTABLE_SLICE, so this partition is empty for the published
+        # catalog today; a literal `[]` would have kept reporting "nothing remains" after that
+        # guard moved, and `tests/test_wire_encoding.py` refuses a register that gets a row past
+        # it without the backlog naming it.
+        result["remaining"] = [row for row in rows if row["state"] != "EXECUTABLE_SLICE"]
     return result
