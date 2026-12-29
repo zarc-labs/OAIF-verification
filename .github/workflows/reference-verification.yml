@@ -235,6 +235,24 @@ jobs:
           grep -Eq '^sha256:[0-9a-f]{64}$' evidence/genesis.digest
           grep -Eq '^sha256:[0-9a-f]{64}$' evidence/migrated-temperature.digest
           test "$(cat evidence/genesis.digest)" != "$(cat evidence/migrated-temperature.digest)"
+          # The bundle digests above can still differ when the two documents share one contract section
+          # and disagree only outside it, so the distinct-contract claim this step publishes is measured
+          # on the contract itself: two distinct contract ids and two distinct canonical contracts.
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, "verification/edition6")
+          from check import digest, read
+          bundles = {name: read(f"specification/edition6/{name}.json")
+                     for name in ("genesis-zonal", "migrated-temperature")}
+          contracts = [bundle["contract"] for bundle in bundles.values()]
+          ids = sorted(c["id"] for c in contracts)
+          if len(set(ids)) != 2:
+              raise SystemExit(f"the two declarations are not distinct contracts: {ids}")
+          if len({digest(c) for c in contracts}) != 2:
+              raise SystemExit("the two declarations carry the same canonical contract")
+          for name, bundle in bundles.items():
+              print(name, bundle["contract"]["id"], digest(bundle["contract"]))
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
