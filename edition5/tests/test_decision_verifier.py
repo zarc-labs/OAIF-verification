@@ -10,7 +10,8 @@ pins that the pass path still answers `publication_authorized_by_automation` as 
 
 Why this file exists separately from `test_release_evidence.py`: that module imports `oaif.contract`, so it only
 imports inside a full specification tree, and this repository carries none -- which is the mechanical half of the
-gap in issue #14. `release_checks.py` now defers that import to `check_evolution`, the sole user, so this module
+gap in issue #14. `release_checks.py` now binds that import lazily -- in `_load_oracle()` and a module
+`__getattr__` -- so this module
 imports on the standard library alone and a CI step can execute the verifier's logic without the pinned native
 environment. `test_imports_without_a_specification_tree` pins that property so it cannot quietly regress.
 
@@ -134,7 +135,7 @@ class DecisionVerifier(unittest.TestCase):
     def test_imports_without_a_specification_tree(self):
         # The gap in issue #14 is not only that nothing calls the verifier, it is that importing it demanded a
         # full OAIF tree. That is now a pinned property instead of an accident of import order: the contract
-        # grammar is bound inside check_evolution, its only user, so loading this module cannot need it.
+        # grammar is bound on first use, never at import, so loading this module cannot need it.
         for name in ("check_decisions", "check_evolution", "consistent", "enforcement", "SPANS"):
             self.assertTrue(hasattr(release_checks, name), name)
         for name in ("validate", "InvalidContract", "declaration_diff", "evolution_class"):

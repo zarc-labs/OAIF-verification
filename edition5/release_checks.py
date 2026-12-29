@@ -3,6 +3,42 @@ import hashlib
 import json
 from pathlib import Path
 
+# The four oracle names are bound lazily by `_load_oracle()` rather than imported at module scope:
+# `oaif/contract.py:626` reads the profile registry while it is being imported, so a module-level import made
+# every check in this file unimportable outside a full specification tree (issue #14). They are not pre-declared
+# as `None` sentinels either -- that keeps the import cheap but puts the names in this module's namespace, which
+# is the exact regression `tests/test_decision_verifier.py:141` refuses. A module `__getattr__` (PEP 562) serves
+# readers outside this file instead, and the binding goes into `globals()` because a function body resolves
+# global names without consulting it, and because `tests/test_release_evidence.py:74` both reads the real
+# `evolution_class` and patches it: an import bound to a function-local name made that patch inert, which is the
+# defect this replaces.
+_ORACLE = {"InvalidContract": ("oaif.contract", "InvalidContract"),
+           "validate": ("oaif.contract", "validate"),
+           "declaration_diff": ("oaif.semantics", "declaration_diff"),
+           "evolution_class": ("oaif.semantics", "evolution_class")}
+
+
+def _load_oracle():
+    """Bind each absent oracle name, leaving any replacement a test installed in place.
+
+    Membership, not a sentinel value, is the test: a name already in the namespace may be a stub or a spy that
+    a caller installed deliberately, and overwriting it would make the substitution unobservable.
+    """
+    from importlib import import_module
+    for name, (module, attr) in _ORACLE.items():
+        if name not in globals():
+            globals()[name] = getattr(import_module(module), attr)
+
+
+def __getattr__(name):
+    # Only attribute access on the module reaches here; in-module global lookups do not, which is why
+    # `check_evolution` calls `_load_oracle()` itself. Resolving a name loads the whole set so a later bare
+    # lookup in any check cannot find one bound oracle and one still missing.
+    if name in _ORACLE:
+        _load_oracle()
+        return globals()[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 def require(condition, label):
     if not condition:
@@ -18,14 +54,12 @@ EVOLUTION_CLASSES = ("IDENTICAL", "VERSION_ONLY", "ADDITIVE", "SUBTRACTIVE", "MU
 
 
 def check_evolution(cases):
-    # The contract grammar is imported here rather than at module scope because these four names are the
-    # only uses of it in this module, and `oaif/contract.py:626` reads the profile registry while it is being
-    # imported: a module-level import therefore made every check below unimportable outside a full
-    # specification tree, which is the mechanical reason the decision-record verifier could never be reached
-    # from a plain checkout (issue #14). The refusal vocabulary is unchanged -- `InvalidContract` still bounds
-    # an un-diffable pair -- and no caller of this function passes or receives anything different.
-    from oaif.contract import InvalidContract, validate
-    from oaif.semantics import declaration_diff, evolution_class
+    # `_load_oracle()` binds the oracle names into this module's globals on first call, so importing this file
+    # never requires a full specification tree (issue #14) while the names below still resolve through the module
+    # namespace -- which is what lets a test patch `release_checks.evolution_class` and observe the calls. The
+    # refusal vocabulary is unchanged: `InvalidContract` still bounds an un-diffable pair, and no caller of this
+    # function passes or receives anything different.
+    _load_oracle()
     seen = set()
     outcomes = set()
     for case in cases:
