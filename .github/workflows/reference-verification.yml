@@ -172,6 +172,19 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12.16'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.23.5'
+      - name: Verify the bench notification reader rejects every malformed frame
+        # consumer.mjs is reached only from wire.py, which needs uprotocol and a provisioned
+        # bench root and so runs on no job here; without this step none of its framing
+        # assertions is ever executed. It runs before the dependency install so a pip problem
+        # cannot hide a reader regression.
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          node --version | tee evidence/consumer-node.version
+          node verification/edition6/test_consumer.mjs | tee evidence/consumer-framing.log
       - name: Install edition-six verifier dependencies
         run: |
           python -m pip install -r verification/edition6/requirements.txt
