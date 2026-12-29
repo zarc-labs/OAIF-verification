@@ -93,6 +93,63 @@ jobs:
           node "$data/peer.mjs"
       - name: Exercise all released normative declaration roles
         run: node verification/candidate/campaign.mjs candidate
+  edition-five:
+    name: Pinned OAIF 5 checker regression suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      SPEC_REVISION: f449a24253748631d7f4e4328a13a9897238bc16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: verification
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: zarc-labs/OAIF
+          ref: ${{ env.SPEC_REVISION }}
+          path: spec
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.16'
+      - name: Install the pinned edition-five review dependencies
+        run: |
+          python -m pip install -r verification/edition5/requirements.txt
+          python -m pip check
+      - name: Overlay the edition-five checker onto the exact 5.0.0 specification tree
+        working-directory: spec
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SPEC_REVISION"
+          test "$(git status --porcelain --untracked-files=all)" = ""
+          test "$(cat VERSION)" = "5.0.0"
+          # The pinned release tree carries no checker of its own, so every assertion below runs
+          # this repository's edition5 sources rather than a copy taken from the specification.
+          test ! -e oaif && test ! -e tests && test ! -e review.py && test ! -e release_checks.py
+          cp -R ../verification/edition5/oaif ../verification/edition5/tests \
+                ../verification/edition5/review.py ../verification/edition5/release_checks.py .
+          cmp oaif/contract.py ../verification/edition5/oaif/contract.py
+          cmp tests/test_wire_encoding.py ../verification/edition5/tests/test_wire_encoding.py
+          test "$(find tests -name 'test_*.py' | wc -l)" = 17
+      - name: Exercise every edition-five regression vector
+        working-directory: spec
+        run: |
+          set -euo pipefail
+          # A discovery failure must not read as green: the measured census of this suite at this
+          # specification revision is 249 tests, the same floor edition5/review.py enforces.
+          SPEC="$PWD" python -B - <<'PY'
+          import sys, unittest
+          suite = unittest.defaultTestLoader.discover("tests")
+          result = unittest.TextTestRunner(verbosity=1).run(suite)
+          if not result.wasSuccessful():
+              sys.exit(f"edition-five suite failed: {len(result.failures)} failures, "
+                       f"{len(result.errors)} errors")
+          if result.testsRun < 249:
+              sys.exit(f"edition-five suite shrank to {result.testsRun} tests (floor 249)")
+          print(f"Ran {result.testsRun} edition-five tests at the pinned 5.0.0 tree")
+          PY
   edition-six-main:
     name: OAIF 6 main integration and Genesis contract
     runs-on: ubuntu-24.04
