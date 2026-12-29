@@ -16,7 +16,14 @@ require(wire['contract']==contract and sample['value']==wire['speed_kmh'] and
         sample['path']==vehicle['mapping'][0]['selector'],'BINDING')
 ros = json.loads((e/'ros.log').read_text().strip().splitlines()[-1])
 require(ros['samples']>=3 and ros['kmh']==sample['value'] and ros['cdr']==wire['cdr'],'ROS')
-require(len(ota['campaigns'])==4 and all('restored' in x for x in ota['campaigns'][1:]),'TRIALS')
+# A transcript whose rollbacks restored nothing still carries a 'restored' key, so key membership
+# cannot be the gate. lifecycle.py returns sorted(inventory) only after
+# require((inventory,state)==snapshot,'ROLLBACK'), so a faithful transcript restores exactly the
+# inventory the bundle declared before the update, and its visited log ends at the cohort it stopped
+# on. Both halves are re-checked against the transcript here rather than trusted from the live loop.
+pristine = sorted(vehicle['inventory'][0]['installed'])
+require(len(ota['campaigns'])==4 and all(x['restored']==pristine and x['visited'] and
+        x['visited'][-1]==x['stopped'] for x in ota['campaigns'][1:]),'TRIALS')
 refs = {k:(e/k).read_text().strip() for k in ('subject','verifier','vss','up-spec','broker','ros-image')}
 require(refs['subject']==os.environ['GITHUB_SHA'],'REVISION')
 require(all(re.fullmatch('[0-9a-f]{40}',v) for k,v in refs.items() if k!='ros-image'),'PIN')
