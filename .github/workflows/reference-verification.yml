@@ -28,6 +28,19 @@ jobs:
           python-version: '3.12.16'
       - name: Verify the transfer lock guards fail closed
         run: python -B verification/edition6/test_stage.py
+      - name: Exercise the edition-five decision-record verifier on synthetic fixtures
+        working-directory: verification/edition5
+        run: |
+          set -euo pipefail
+          mkdir -p ../../evidence
+          log=../../evidence/edition5-decision-record-selftest.log
+          python -B -m unittest discover -s tests -p 'test_decision_verifier.py' -v 2>&1 | tee "$log"
+          # The leg must have actually run and actually passed; an empty or truncated log is a red step.
+          # `^OK$` is deliberate: an OK carrying skips or expected failures is not an OK here. The count is a
+          # floor, in the same style as edition5/review.py's suite-count pin.
+          grep -Eq '^Ran [0-9]+ tests in ' "$log"
+          grep -q '^OK$' "$log"
+          test "$(sed -n 's/^Ran \([0-9]*\) tests in .*$/\1/p' "$log" | tail -1)" -ge 25
       - id: origin
         run: |
           python -B verification/stage.py
@@ -56,6 +69,12 @@ jobs:
           python -B -m unittest discover -s tests -p 'test_native*.py' -v
           python -B -m unittest discover -s tests -p 'test_dds_semantics.py' -v
           python -B -m unittest discover -s tests -p 'test_wire_interop.py' -v
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: OAIF-5-decision-record-selftest
+          path: evidence/
+          if-no-files-found: error
   candidate:
     name: Pinned OAIF 4 representation peer
     runs-on: ubuntu-24.04
