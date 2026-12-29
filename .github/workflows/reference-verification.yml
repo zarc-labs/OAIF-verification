@@ -153,7 +153,12 @@ jobs:
                 ../verification/edition5/review.py ../verification/edition5/release_checks.py .
           cmp oaif/contract.py ../verification/edition5/oaif/contract.py
           cmp tests/test_wire_encoding.py ../verification/edition5/tests/test_wire_encoding.py
-          test "$(find tests -name 'test_*.py' | wc -l)" = 17
+          # Re-measured 2026-12-30: this branch adds edition5/tests/test_decision_verifier.py, so the
+          # overlay census is 18 files where it was 17 at main (measured both sides:
+          #   branch: ls edition5/tests/test_*.py | wc -l -> 18
+          #   main:   git ls-tree -r --name-only origin/main -- edition5/tests | grep -c 'test_.*\.py$' -> 17).
+          # Equality is kept rather than relaxed to a floor: an unplanned addition must still fail here.
+          test "$(find tests -name 'test_*.py' | wc -l)" = 18
       - name: Exercise every edition-five regression vector
         working-directory: spec
         run: |
