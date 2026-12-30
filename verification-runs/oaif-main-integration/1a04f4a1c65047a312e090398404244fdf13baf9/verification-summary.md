@@ -2,9 +2,9 @@
 
 > Internal engineering reference verification performed by the verifier's own maintained code. NOT an independent implementation, NOT third-party interoperability proof, NOT hardware, runtime or production qualification, NOT a publication authorisation.
 
-- schema: `zarc.oaif-verification.run-report/1` generated 2026-12-30T23:10:58Z
+- schema: `zarc.oaif-verification.run-report/1` generated 2026-12-30T23:15:37Z
 - overall: **APPLICABLE_LEG_RUNS_MATCHED_WITH_UNEXECUTED_GAPS** (exit code 0)
-- verifier: `57d9a5b7ed79c84a6f92f178fbe8c1d0b9369efb` tree `bf3de0606d6492fe4963d1f23a67f16098b61317`
+- verifier: `f6ae2ba1e2ebb77fa013acf80523f9e89c54c595` tree `08f1abf8ba353c7a8c090cc7b25a7afd1cb58bf4`
 - specification: `1a04f4a1c65047a312e090398404244fdf13baf9` tree `a8fb4e5dffb371ffc4b8fc8c1b20b7f2d308d571`; VERSION 6.0.1; format `oaif/6.0.0`; exact tag: NOT_AT_A_TAG (moving branch checkout); release.json verifier pin `e46f7f6dbc4040c0819d9e005172fd458fe095f4` (equals tested revision: False)
 - environment: Windows-11-10.0.26300-SP0; python 3.14.10; node v26.13.0
 

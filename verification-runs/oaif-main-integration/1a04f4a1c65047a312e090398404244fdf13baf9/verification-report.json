@@ -26,7 +26,7 @@
     "system": "Windows"
   },
   "exit_code": 0,
-  "generated_utc": "2026-12-30T23:10:58Z",
+  "generated_utc": "2026-12-30T23:15:37Z",
   "identities": {
     "historical_source_lock": {
       "ci_pin": "source-lock.json origin_revision, resolved at run time by the origin step and checked out with ref:",
@@ -191,7 +191,7 @@
         "edition6/check.py",
         "test",
         "C:\\workspace\\tmp\\gen-spec-main\\edition6",
-        "C:\\workspace\\tmp\\report-main\\vectors.json"
+        "C:\\workspace\\tmp\\rr2\\vectors.json"
       ],
       "exit_code": 0,
       "expectation": "exit 0; reported count equals the published cases.json count; every observation row's observed value equals its expected value",
@@ -415,7 +415,7 @@
         "--expect",
         "refuse",
         "--out",
-        "C:\\workspace\\tmp\\report-main\\decision-check.json",
+        "C:\\workspace\\tmp\\rr2\\decision-check.json",
         "--campaign",
         "genesis-2026-12-30"
       ],
@@ -503,11 +503,12 @@
     "specification_format": "oaif/6.0.0",
     "specification_tree": "a8fb4e5dffb371ffc4b8fc8c1b20b7f2d308d571",
     "specification_version": "6.0.1",
-    "verifier": "57d9a5b7ed79c84a6f92f178fbe8c1d0b9369efb",
+    "verifier": "f6ae2ba1e2ebb77fa013acf80523f9e89c54c595",
     "verifier_branch": "genesis/verifier-2026-12-30",
     "verifier_pin_in_specification": "e46f7f6dbc4040c0819d9e005172fd458fe095f4",
     "verifier_pin_matches_tested_revision": false,
-    "verifier_tree": "bf3de0606d6492fe4963d1f23a67f16098b61317"
+    "verifier_tree": "08f1abf8ba353c7a8c090cc7b25a7afd1cb58bf4",
+    "verifier_worktree_clean": true
   },
   "schema": "zarc.oaif-verification.run-report/1"
 }
