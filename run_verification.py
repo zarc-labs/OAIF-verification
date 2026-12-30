@@ -590,6 +590,9 @@ def main() -> int:
               "mismatch": sum(1 for row in runner.legs if row["status"] == "MISMATCH")}
 
     verifier_rev = git(ROOT, "rev-parse", "HEAD")
+    # A run made from a dirty checkout describes code that no commit names, so the report says so.
+    verifier_dirty = bool(subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain"],
+                                         capture_output=True, text=True).stdout.strip())
     spec_release = git(args.spec, "describe", "--tags", "--exact-match")
     release_manifest = {}
     if (args.spec / "edition6" / "release.json").is_file():
@@ -617,6 +620,7 @@ def main() -> int:
         },
         "revisions": {
             "verifier": verifier_rev, "verifier_tree": git(ROOT, "rev-parse", "HEAD^{tree}"),
+            "verifier_worktree_clean": not verifier_dirty,
             "verifier_branch": git(ROOT, "rev-parse", "--abbrev-ref", "HEAD"),
             "specification": git(args.spec, "rev-parse", "HEAD"),
             "specification_tree": git(args.spec, "rev-parse", "HEAD^{tree}"),
