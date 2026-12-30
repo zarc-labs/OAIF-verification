@@ -23,3 +23,40 @@ The locked predecessor job also runs `edition5/tests/test_decision_verifier.py` 
 The active demonstration edition is the OAIF edition-6 specification candidate on OAIF `main`. Its release version is read from `edition6/release.json` rather than repeated here, and the workflow requires `VERSION`, `version` and `proposedTag` to agree and to sit in the minor band that `format` declares. The `edition-six-main` job in the existing reference-verification workflow checks the current OAIF main tree with the verifier revision actually checked out by GitHub. It records both exact commit and tree identities, the declaration's verifier pin and whether that pin matches the tested revision, and the unchanged publication decisions. It runs the edition-six admission vectors, integrated profile and synthetic decision refusal controls, exercises the bench notification reader framing refusals in `edition6/test_consumer.mjs`, then validates the Genesis zonal declaration and migrated temperature declaration and requires the two to carry distinct contract identities. The retained edition-four and predecessor jobs are historical regression exercises, not a second demonstration authority.
 
 This cross-main integration job is separate from the specification repository's exact-pinned candidate review. Its evidence is not an independent implementation, publication approval, deployment or device qualification. If the two verifier identities differ, the artifact explicitly records that distinction; the result never substitutes for the exact release pin.
+
+## Local candidate evaluation
+
+Use two source checkouts and an isolated Python environment. For a reproduction of
+a retained integration result, select the exact specification and verifier revisions
+recorded in its `identity.json` artifact; for an exact-pinned candidate review,
+select the verifier named by the specification's `edition6/release.json`. Do not
+substitute moving main branches for those recorded identities.
+
+The following POSIX-shell example runs the semantic subset of the
+`edition-six-main` job. Start in the verifier checkout, with a matching OAIF
+checkout alongside it at `../OAIF`, and use the workflow's Python version.
+
+```sh
+git rev-parse HEAD
+git -C ../OAIF rev-parse HEAD
+python -m venv .venv-evaluation
+. .venv-evaluation/bin/activate
+python -m pip install -r edition6/requirements.txt
+python -m pip check
+mkdir -p evidence
+python edition6/check.py test ../OAIF/edition6 evidence/vectors.json
+python edition6/integrated.py ../OAIF/edition6
+python edition6/check.py validate ../OAIF/edition6 ../OAIF/edition6/genesis-zonal.json
+python edition6/check.py validate ../OAIF/edition6 ../OAIF/edition6/migrated-temperature.json
+```
+
+Retain the two printed revisions, resolved Python dependency versions, command
+exit outcomes and `evidence/vectors.json` outside tracked source. An evaluator
+should expect the checker to report every vector outcome and its comparison checks,
+the profile exercise to report its coverage, and each validated declaration to
+produce a digest. A failed or unexecuted command is not evidence of success; the
+reference workflow performs additional checks and records its own identity.
+Use its exact-revision artifacts for the full integration evidence, including
+the explicit verifier-pin match or mismatch. This example does not exercise native
+ECU behavior or establish publication, independent interoperability, runtime
+qualification or product acceptance.
