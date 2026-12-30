@@ -1,0 +1,104 @@
+{
+  "format": "oaif-verification.verification-scope",
+  "campaign": "genesis-2026-12-30",
+  "purpose": "Declares which exact OAIF source identity every leg of this repository verifies, so that a release, a format string and a moving branch cannot be read as one thing. run_verification.py refuses a leg whose measured count disagrees with the inventory this document names, and never infers a revision from a README.",
+  "authority": "Internal engineering reference scope. An internally maintained verifier passing its own vectors is not an independent implementation, not third-party interoperability proof, and not qualification of hardware, runtime or production behaviour.",
+  "measured_on": "2026-12-31T00:10Z",
+  "specification_repository": "zarc-labs/OAIF",
+  "identities": {
+    "oaif_6_0_1_release": {
+      "kind": "tag",
+      "revision": "1114e5a2ac7ad6d445b9a4d613cb460302673de8",
+      "tree": "3c70f235a3617d806c984a02a33bc3e7785580a7",
+      "version_file": "6.0.1",
+      "format": "oaif/6.0.0",
+      "edition6_cases_json": 219,
+      "conformance_corpus_vectors": 35,
+      "conformance_manifest_counts": { "accept": 22, "refuse": 13, "total": 35 },
+      "role": "The released OAIF 6.0.1 specification. This is the identity a conformance claim must name.",
+      "pinned_by_any_ci_leg": false,
+      "note": "No leg of .github/workflows/reference-verification.yml checks this tag out. The edition-six jobs check out refs/heads/main or read release.json, so the current CI evidence qualifies a moving branch tip, not the release."
+    },
+    "oaif_6_0_0_format": {
+      "kind": "format-identifier",
+      "value": "oaif/6.0.0",
+      "tag_v6_0_0": "b78f386513d1b143edf129ffbe020ed0db838687",
+      "edition6_cases_json_at_v6_0_0": 218,
+      "role": "The wire/semantic format identifier carried in every bundle. It is not a release version: release 6.0.1 still declares format oaif/6.0.0.",
+      "note": "edition6/check.py asserts the format identifier only; it never asserts a release version. Conflating the two would let a 6.0.0 result be read as a 6.0.1 result. Measured: cases.json holds 218 vectors at tag v6.0.0 and 219 at tag v6.0.1."
+    },
+    "oaif_main_tip": {
+      "kind": "branch",
+      "ref": "refs/heads/main",
+      "revision": "1a04f4a1c65047a312e090398404244fdf13baf9",
+      "version_file": "6.0.1",
+      "edition6_cases_json": 219,
+      "conformance_corpus_vectors": 37,
+      "conformance_manifest_counts": { "accept": 23, "refuse": 14, "total": 37 },
+      "role": "What the edition-six-main CI job actually verifies today.",
+      "pinned_by_any_ci_leg": false,
+      "drift_measured": "33 commits ahead of tag v6.0.1, 0 behind (git rev-list --left-right --count origin/main...v6.0.1)",
+      "note": "A moving ref. Measuring at main is a main-integration result; it does not qualify the 6.0.1 release tree, and the corpus differs from the release by two canonicalisation vectors."
+    },
+    "oaif_5_0_0_tag": {
+      "kind": "tag",
+      "revision": "f449a24253748631d7f4e4328a13a9897238bc16",
+      "version_file": "5.0.0",
+      "role": "Predecessor regression identity: the edition-five checker overlay and the retained release-evidence directory name.",
+      "pinned_by_any_ci_leg": true,
+      "ci_pin": ".github/workflows/reference-verification.yml SPEC_REVISION"
+    },
+    "oaif_4_0_0_tag": {
+      "kind": "tag",
+      "revision": "453a17322da7322cc7f901c53063d5ce701bf020",
+      "version_file": "4.0.0",
+      "role": "Predecessor representation peer identity: the candidate job's dialect-4 CLI peer.",
+      "pinned_by_any_ci_leg": true,
+      "ci_pin": ".github/workflows/reference-verification.yml CANDIDATE"
+    },
+    "historical_source_lock": {
+      "kind": "commit-not-a-tag",
+      "revision": "375c31866d393bcd2ff56307db25efa4daa2400f",
+      "tree": "612691cceafb7bdd082a5517d547e49a7d72220a",
+      "commit_subject": "Freeze exact candidate after publication-closure correction",
+      "vector_count": 48,
+      "role": "The locked predecessor whose transferred bytes overlay/ preserves. Neither a tag nor main; a frozen candidate commit.",
+      "pinned_by_any_ci_leg": true,
+      "ci_pin": "source-lock.json origin_revision, resolved at run time by the origin step and checked out with ref:",
+      "note": "stage.py verifies HEAD, HEAD^{tree}, cleanliness, per-file blob equality and per-file byte equality, so the identity is exact rather than implied."
+    },
+    "verifier_pin_in_specification": {
+      "kind": "cross-repository-pin",
+      "revision": "e46f7f6dbc4040c0819d9e005172fd458fe095f4",
+      "declared_in": "OAIF edition6/release.json dependencies.verifier",
+      "role": "The verifier revision the 6.0.1 release record names for its own candidate review.",
+      "reachable_from_this_repository": true,
+      "note": "The edition-six-main job records whether this pin equals the revision GitHub actually checked out; the answer is measured at run time and never assumed."
+    }
+  },
+  "expected_native_profiles": 50,
+  "floors": {
+    "edition5_decision_verifier_selftest": 25,
+    "edition5_full_suite": 249,
+    "stage_guard_tests": 17
+  },
+  "inventory_baseline": {
+    "conformance_corpus_vectors_loaded_by_this_verifier": 0,
+    "statement": "The verifier consumes edition6/cases.json, edition6/profile-cases.json and edition6/result-cases.json. It loads none of the files under conformance/vectors/. The delta is a measured number, recorded per run by run_verification.py rather than asserted here."
+  },
+  "layout_tiers": {
+    "CURRENT_SPEC": "edition6/ plus edition6/*.mjs, executed against an OAIF 6.x specification checkout. A CURRENT_SPEC pass is the only tier that may be described as conformance against the sixth edition.",
+    "PREDECESSOR_REGRESSION": "edition5/ and candidate/, executed against OAIF 5.0.0 and 4.0.0 trees. These are predecessor regression exercises. A pass here is not sixth-edition conformance and must never be reported as such.",
+    "HISTORICAL_LOCK": "overlay/ plus stage.py against the locked predecessor revision. This tier verifies a frozen historical transfer, and the native peers in it are host-bound slices qualified by nothing in this repository.",
+    "ARCHIVE": "archive/ is frozen campaign evidence. It is retained as historical evidence, is never a current result, and no Genesis lane may delete or rewrite it."
+  },
+  "limitations": [
+    "The reference verifier is maintained by the same estate it checks. Passing its vectors shows this implementation agrees with its own reading of the specification; it is not independent interoperability evidence and it involves no second, unaffiliated implementation.",
+    "overlay/tests/test_native_*.py exercise host bindings compiled against pinned third-party headers on one runner image. A native binding or a local loopback is not device behaviour: no ECU, no accelerator, no hypervisor and no vendor SDK was involved.",
+    "The 50 native reference profiles are recorded as EXECUTABLE_SLICE / NOT_ASSESSED_BY_REFERENCE_TOOL in source-lock.json. That limitation is part of the lock and stage.py refuses a rewritten value.",
+    "Accelerator legs (CUDA, ROCm) require vendor runtimes and GPUs; the MPI, HDF5, DDS, SOME/IP, Matter-TLV, OSI, OpenSCENARIO and TSN slices require their pinned libraries and, for some, a Linux-only toolchain. They are NOT_RUN on a host without them.",
+    "edition5/review.py in final mode needs the CI-only environment GITHUB_SHA, GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT plus a real evidence directory holding decisions.json and the WPnn.md records; this repository retains none, so the release-approval gate is expected to refuse.",
+    "OAIF-verification publishes no GitHub Releases and carries no tags; its version identity is its commit graph plus the pins other repositories declare for it.",
+    "No hosted CI result is claimed by this document. Every number comes from a local run whose exact commands are recorded in the report."
+  ]
+}

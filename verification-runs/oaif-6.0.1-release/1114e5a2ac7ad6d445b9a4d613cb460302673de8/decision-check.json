@@ -1,0 +1,41 @@
+{
+  "artifact_sha256_of_verified_evidence": {
+    "README.md": "e690e6e4707b39a5ac74c42e1a5b52be9a37785a1cdc88bfcbed2d351922177b",
+    "SHA256SUMS": "79bbb69d98f3f5a190754fd81c4a44ccb936f8c237ea47b308a3f8ad0262bbc8",
+    "candidate.json": "153c476a7987487a1cbb72d0454d3745af40d0733a77fba8091820f2bc9a9919",
+    "verification.log": "2479c5b6c6a5c6ec025513aa51f80c4c6e0ba5051bb0c7b55099c3e881974d62"
+  },
+  "bound_revision": "f449a24253748631d7f4e4328a13a9897238bc16",
+  "bound_verifier": "57d9a5b7ed79c84a6f92f178fbe8c1d0b9369efb",
+  "campaign": "genesis-2026-12-30",
+  "decision_check": null,
+  "decision_records_present": false,
+  "evidence_directory": "C:/workspace/tmp/genesis-lane-L4/release-evidence/5.0.0/f449a24253748631d7f4e4328a13a9897238bc16",
+  "evidence_files": [
+    "README.md",
+    "SHA256SUMS",
+    "candidate.json",
+    "verification.log"
+  ],
+  "expectation": "verdict == REFUSED",
+  "expectation_met": true,
+  "expected_version": "5.0.0",
+  "gate": "check_decisions",
+  "gate_source": "edition5/release_checks.py:116",
+  "independent_reviewer_identity_recorded": false,
+  "limitation": "Synthetic-capable record verifier run against retained evidence on this host. It is not an independent review, not a qualification, and not an authorisation to publish; the human authority it checks is assessed in the evidence review, outside this repository.",
+  "live_call_site": "edition5/review.py:228 (REVIEW_MODE=final only)",
+  "manual_owner_rows_supplied": 7,
+  "not_established": [
+    "independent_review",
+    "rights_clearance",
+    "owner_authorisation",
+    "hardware_or_runtime_qualification",
+    "production_readiness"
+  ],
+  "publication_authorized_by_automation": false,
+  "refusal_class": "FileNotFoundError",
+  "refusal_detail": "[Errno 2] No such file or directory: 'C:\\\\workspace\\\\tmp\\\\genesis-lane-L4\\\\release-evidence\\\\5.0.0\\\\f449a24253748631d7f4e4328a13a9897238bc16\\\\decisions.json'",
+  "schema": "zarc.oaif.release-approval-gate/1",
+  "verdict": "REFUSED"
+}
