@@ -415,3 +415,35 @@ jobs:
           name: OAIF-6.0.1-exact-release-reference
           path: evidence/
           if-no-files-found: error
+
+  edition-seven-structural:
+    name: Edition 7 candidate structural regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: verification
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: zarc-labs/OAIF
+          ref: 54465182ee7a53cb0623fa93f1200af9acb74733
+          path: specification
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.16'
+      - name: Evaluate exact candidate structural corpus
+        run: |
+          set -euo pipefail
+          test "$(git -C specification rev-parse HEAD)" = 54465182ee7a53cb0623fa93f1200af9acb74733
+          python -m pip install -r verification/edition7/requirements.txt
+          mkdir -p edition7-evidence
+          python -B verification/edition7/structural_regression.py specification | tee edition7-evidence/structural-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: OAIF-7.0.0-rc.5-structural-regression
+          path: edition7-evidence/
+          if-no-files-found: error
