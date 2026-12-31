@@ -245,13 +245,52 @@ def timing(d):
 def interaction(d,lib):
     matching_library(d,lib,"IQ_LIBRARY")
     types=library_tables(lib)[3]
-    for q in index(d["queries"],"IQ_QUERY_ID").values():
+    for q in index(d.get("queries",[]),"IQ_QUERY_ID").values():
         require(q["requestType"] in types,"IQ_TYPE")
         os=index(q["outcomes"],"IQ_OUTCOME_ID").values()
         require(sorted(o["kind"] for o in os)==["declined","success","unavailable"],"IQ_OUTCOME_KIND")
         for o in os:
             require(("payloadType" in o)==(o["kind"]=="success"),"IQ_PAYLOAD")
             if "payloadType" in o:require(o["payloadType"] in types,"IQ_TYPE")
+
+    tasks=index(d.get("tasks",[]),"IQ_PATTERN_ID")
+    events=index(d.get("events",[]),"IQ_PATTERN_ID")
+    streams=index(d.get("streams",[]),"IQ_PATTERN_ID")
+    names=[q["id"] for q in d.get("queries",[])]+list(tasks)+list(events)+list(streams)
+    require(len(names)==len(set(names)),"IQ_PATTERN_ID")
+    for t in tasks.values():
+        require(all(t[k] in types for k in ("requestType","progressType","resultType","errorType")),"IQ_TYPE")
+    for t in events.values():require(t["payloadType"] in types,"IQ_TYPE")
+    for t in streams.values():require(t["itemType"] in types,"IQ_TYPE")
+    histories=index(d.get("taskHistories",[])+d.get("eventSamples",[])+d.get("streamHistories",[]),"IQ_HISTORY_ID")
+    def payload(typ,value):typed_value("@"+typ,value,types,{})
+    terminals={"declined","succeeded","failed","cancelled"}
+    for h in d.get("taskHistories",[]):
+        require(h["task"] in tasks,"IQ_HISTORY_REFERENCE")
+        t=tasks[h["task"]]
+        previous=None
+        for step in h["steps"]:
+            stage=step["stage"]
+            require(previous not in terminals,"IQ_TERMINAL")
+            require(stage in ({None:{"requested"},"requested":{"accepted","declined"},"accepted":{"progress","succeeded","failed","cancelled"},"progress":{"progress","succeeded","failed","cancelled"}}.get(previous,set())),"IQ_TRANSITION")
+            if stage=="cancelled":require(t["cancellable"],"IQ_CANCELLATION")
+            field={"requested":"requestType","progress":"progressType","succeeded":"resultType","failed":"errorType"}.get(stage)
+            require(("payload" in step)==(field is not None),"IQ_PAYLOAD")
+            if field:payload(t[field],step["payload"])
+            previous=stage
+        require(h["complete"]==(previous in terminals),"IQ_COMPLETE")
+    for sample in d.get("eventSamples",[]):
+        require(sample["event"] in events,"IQ_HISTORY_REFERENCE")
+        payload(events[sample["event"]]["payloadType"],sample["payload"])
+    for h in d.get("streamHistories",[]):
+        require(h["stream"] in streams,"IQ_HISTORY_REFERENCE")
+        t=streams[h["stream"]]
+        prev=-1
+        for sample in h["samples"]:
+            n=sample["sequence"]
+            require(n==prev+1 if t["sequencePolicy"]=="contiguous" else n>prev,"IQ_SEQUENCE")
+            payload(t["itemType"],sample["payload"])
+            prev=n
 
 def representations(d,lib):
     matching_library(d,lib,"BM_LIBRARY")
