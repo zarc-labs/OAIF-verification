@@ -1,6 +1,6 @@
 """OAIF clean-release structural, encoding and traceability checks.
 
-This does not establish semantic admission, independent implementation, or approval.
+Checks the portable semantic and exact-value corpus; does not establish independent implementation or approval.
 """
 import argparse
 import copy
@@ -75,6 +75,243 @@ def mutate(doc, operation, remove=False):
     else:
         node[key] = copy.deepcopy(operation["value"])
 
+from fractions import Fraction
+from math import gcd
+
+U64=2**64-1
+S64=2**63
+NUMERIC={f"{kind}{bits}" for kind in ("int","uint") for bits in (8,16,32,64)} | {"float16","float32","float64"}
+
+class Refusal(ValueError):
+    pass
+
+def require(test, code):
+    if not test: raise Refusal(code)
+
+def index(rows, code):
+    result={}
+    for row in rows:
+        require(row["id"] not in result, code)
+        result[row["id"]]=row
+    return result
+
+def acyclic(graph, code):
+    active=set()
+    done=set()
+    def visit(node):
+        require(node not in active, code)
+        if node in done:return
+        active.add(node)
+        for child in graph.get(node,[]):visit(child)
+        active.remove(node)
+        done.add(node)
+    for node in graph:visit(node)
+
+def fraction(x):
+    return Fraction(int(x["numerator"]),int(x["denominator"]))
+
+def ratio(x, bound="SEM_RATIONAL_BOUND", reduced="SEM_RATIONAL_REDUCED"):
+    n,d=int(x["numerator"]),int(x["denominator"])
+    require(-S64<=n<=U64 and 0<d<=U64,bound)
+    require(gcd(abs(n),d)==1,reduced)
+    return Fraction(n,d)
+
+def rational_output(value):
+    return {"numerator":str(value.numerator),"denominator":str(value.denominator)}
+
+def storage_limits(storage):
+    signed=not storage.startswith("u")
+    bits=int(storage[3:] if signed else storage[4:])
+    return (-(2**(bits-1)),2**(bits-1)-1) if signed else (0,2**bits-1)
+
+def check_fields(field, units, quantities, frames, types, prefix):
+    typ=field["type"]
+    comp=prefix=="CMP"
+    require(not typ.startswith("@") or typ[1:] in types,"CMP_TYPE" if comp else "SEM_UNRESOLVED_TYPE")
+    require(("quantity" in field)==("unit" in field),prefix+"_QUANTITY_PAIR" if comp else "SEM_FIELD_QUANTITY_PAIR")
+    if "quantity" in field:
+        q,u=field["quantity"],field["unit"]
+        require(q in quantities,"CMP_QUANTITY_REFERENCE" if comp else "SEM_UNRESOLVED_QUANTITY")
+        require(u in units,"CMP_QUANTITY_REFERENCE" if comp else "SEM_UNRESOLVED_UNIT")
+        require(quantities[q]["dimension"]==units[u]["dimension"],"CMP_DIMENSION" if comp else "SEM_FIELD_DIMENSION")
+        require(typ in NUMERIC or (typ.startswith("@") and types[typ[1:]]["kind"]=="fixed"),"CMP_QUANTITY_TYPE" if comp else "SEM_FIELD_TYPE")
+    if "frame" in field:require(field["frame"] in frames,"CMP_FRAME" if comp else "SEM_UNRESOLVED_FRAME")
+
+def library_tables(d):
+    return tuple(index(d[key],"SEM_DUPLICATE_ID") for key in ("units","quantities","frames","types"))
+
+def library(d):
+    units,quantities,frames,types=library_tables(d)
+    for u in units.values():
+        ratio(u["scale"]);ratio(u["offset"])
+    for q in quantities.values():
+        require(q["unit"] in units,"SEM_UNRESOLVED_UNIT")
+        require(q["dimension"]==units[q["unit"]]["dimension"],"SEM_QUANTITY_DIMENSION")
+    for f in frames.values():
+        require(len(f["axes"])==len(set(f["axes"])),"SEM_DUPLICATE_AXIS")
+        if "parent" in f:require(f["parent"] in frames,"SEM_UNRESOLVED_FRAME")
+    acyclic({k:[v["parent"]] if "parent" in v else [] for k,v in frames.items()},"SEM_FRAME_CYCLE")
+    graph={}
+    for ident,t in types.items():
+        if t["kind"]=="record":
+            graph[ident]=[f["type"][1:] for f in t["fields"] if f["type"].startswith("@")]
+            require(all(ref in types for ref in graph[ident]),"SEM_UNRESOLVED_TYPE")
+    acyclic(graph,"SEM_TYPE_CYCLE")
+    for ident,t in types.items():
+        if t["kind"] in {"enum","flags"}:
+            symbols=t["symbols"]
+            require(len({x["name"] for x in symbols})==len(symbols),"SEM_DUPLICATE_SYMBOL_NAME")
+            values=[int(x["value"]) for x in symbols]
+            require(len(set(values))==len(values),"SEM_DUPLICATE_SYMBOL_VALUE")
+            require(all(0<=v<2**t["bits"] for v in values),"SEM_SYMBOL_BOUND")
+            if t["kind"]=="flags":require(all(v>0 and v&(v-1)==0 for v in values),"SEM_FLAG_BIT")
+        elif t["kind"]=="fixed":
+            ratio(t["scale"]);ratio(t["offset"])
+        elif t["kind"]=="record":
+            fs=t["fields"]
+            require(len({x["name"] for x in fs})==len(fs),"SEM_DUPLICATE_FIELD")
+            for f in fs:check_fields(f,units,quantities,frames,types,"SEM")
+            graph[ident]=[f["type"][1:] for f in fs if f["type"].startswith("@")]
+    acyclic(graph,"SEM_TYPE_CYCLE")
+
+def matching_library(d,lib,code):
+    require(d["library"]=={"id":lib["library"],"version":lib["version"]},code)
+
+def composition(d,lib):
+    matching_library(d,lib,"CMP_LIBRARY")
+    units,quantities,frames,types=library_tables(lib)
+    groups=index(d["groups"],"CMP_DUPLICATE_ID")
+    instances=index(d["instances"],"CMP_DUPLICATE_ID")
+    links=index(d["links"],"CMP_DUPLICATE_ID")
+    components={}
+    for c in d["components"]:
+        key=(c["id"],c["version"])
+        require(key not in components,"CMP_DUPLICATE_ID")
+        ports=index(c["ports"],"CMP_DUPLICATE_PORT")
+        for p in ports.values():check_fields(p,units,quantities,frames,types,"CMP")
+        components[key]=ports
+    for g in groups.values():
+        if "parent" in g:require(g["parent"] in groups,"CMP_GROUP_REFERENCE")
+    acyclic({k:[v["parent"]] if "parent" in v else [] for k,v in groups.items()},"CMP_GROUP_CYCLE")
+    for i in instances.values():
+        require(i["group"] in groups,"CMP_GROUP_REFERENCE")
+        require((i["component"],i["version"]) in components,"CMP_COMPONENT_REFERENCE")
+    def endpoint(ep):
+        require(ep["instance"] in instances,"CMP_ENDPOINT")
+        i=instances[ep["instance"]]
+        ports=components[(i["component"],i["version"])]
+        require(ep["port"] in ports,"CMP_ENDPOINT")
+        return ports[ep["port"]]
+    graph={};targets=set()
+    for link in links.values():
+        source,target=link["source"],link["target"]
+        a,b=endpoint(source),endpoint(target)
+        require(a["direction"]=="out" and b["direction"]=="in","CMP_DIRECTION")
+        require(source["instance"]!=target["instance"],"CMP_SELF_LINK")
+        require(all(a.get(k)==b.get(k) for k in ("type","quantity","unit","frame")),"CMP_LINK_SEMANTICS")
+        key=(target["instance"],target["port"])
+        require(key not in targets,"CMP_MULTIPLE_PRODUCERS")
+        targets.add(key)
+        graph.setdefault(source["instance"],[]).append(target["instance"])
+    acyclic(graph,"CMP_LINK_CYCLE")
+
+def unsigned(x):
+    value=int(x);require(0<=value<=U64,"TIME_BOUND");return value
+
+def timing(d):
+    clocks,obs,budgets=(index(d[k],"TIME_DUPLICATE") for k in ("clocks","observations","budgets"))
+    for c in clocks.values():
+        unsigned(c["tickNs"]["numerator"]);unsigned(c["tickNs"]["denominator"])
+        ratio(c["tickNs"],"TIME_BOUND","TIME_RATIONAL")
+    for o in obs.values():
+        require(o["clock"] in clocks,"TIME_CLOCK")
+        require(-S64<=int(o["ticks"])<S64,"TIME_BOUND")
+        unsigned(o["uncertaintyNs"])
+    for b in budgets.values():
+        require(b["clock"] in clocks,"TIME_CLOCK")
+        index(b["stages"],"TIME_DUPLICATE")
+        deadline=unsigned(b["deadlineNs"])
+        unsigned(b["freshnessNs"])
+        total=unsigned(b["uncertaintyNs"])+sum(unsigned(s["durationNs"]) for s in b["stages"])
+        require(total<=deadline,"TIME_DEADLINE")
+
+def interaction(d,lib):
+    matching_library(d,lib,"IQ_LIBRARY")
+    types=library_tables(lib)[3]
+    for q in index(d["queries"],"IQ_QUERY_ID").values():
+        require(q["requestType"] in types,"IQ_TYPE")
+        os=index(q["outcomes"],"IQ_OUTCOME_ID").values()
+        require(sorted(o["kind"] for o in os)==["declined","success","unavailable"],"IQ_OUTCOME_KIND")
+        for o in os:
+            require(("payloadType" in o)==(o["kind"]=="success"),"IQ_PAYLOAD")
+            if "payloadType" in o:require(o["payloadType"] in types,"IQ_TYPE")
+
+def representations(d,lib):
+    matching_library(d,lib,"BM_LIBRARY")
+    types=library_tables(lib)[3]
+    ms=index(d["mappings"],"BM_ID").values()
+    require(len({(m["type"],m["representation"]) for m in ms})==len(ms),"BM_PAIR")
+    for m in ms:
+        require(m["type"] in types,"BM_TYPE")
+        k=types[m["type"]]["kind"]
+        exact=k in {"enum","flags"} if m["representation"]=="decimal-integer-text" else k=="boundedText" if m["representation"]=="utf8-text" else k=="boundedBytes"
+        require(m["classification"]==("exact" if exact else "unsupported"),"BM_CLASSIFICATION")
+        require(m["reason"]==("exact-value-domain" if exact else "kind-mismatch"),"BM_REASON")
+
+def semantic_result(name,d,lib):
+    try:
+        if name=="semantic-library":library(d)
+        elif name=="timing":timing(d)
+        elif name=="composition":composition(d,lib)
+        elif name=="interaction":interaction(d,lib)
+        elif name=="representations":representations(d,lib)
+        else:
+            lib=d["semanticLibrary"];library(lib)
+            for key,fn in [("composition",composition),("timing",timing),("interaction",interaction),("representations",representations)]:
+                if key in d:
+                    if key=="timing":fn(d[key])
+                    else:fn(d[key],lib)
+        return "ADMIT"
+    except Refusal as e:return str(e)
+
+def semantic_value(c,lib):
+    units,qs,frames,types=library_tables(lib)
+    kind=c["kind"]
+    if kind=="unit":
+        q=qs[c["quantity"]];a,b=units[c["from"]],units[c["to"]]
+        if q["dimension"]!=a["dimension"] or q["dimension"]!=b["dimension"]:return "VALUE_DIMENSION"
+        return rational_output((fraction(c["input"])*fraction(a["scale"])+fraction(a["offset"])-fraction(b["offset"]))/fraction(b["scale"]))
+    t=types[c["type"]]
+    if kind=="fixed-decode":
+        raw=int(c["raw"]);lo,hi=storage_limits(t["storage"])
+        if not lo<=raw<=hi:return "VALUE_OVERFLOW"
+        return rational_output(raw*fraction(t["scale"])+fraction(t["offset"]))
+    if kind=="fixed-encode":
+        raw=(fraction(c["input"])-fraction(t["offset"]))/fraction(t["scale"])
+        mode=c.get("rounding",t["rounding"])
+        if mode=="reject" and raw.denominator!=1:return "VALUE_FRACTION"
+        n=round(raw) if mode=="nearest-even" else raw.numerator//raw.denominator
+        lo,hi=storage_limits(t["storage"])
+        return str(n) if lo<=n<=hi else "VALUE_OVERFLOW"
+    if kind=="boundedText":return "ADMIT" if len(c["input"].encode("utf-8"))<=c.get("maxUtf8Bytes",t["maxUtf8Bytes"]) else "VALUE_LENGTH"
+    if kind=="boundedBytes":return "ADMIT" if len(c["octets"])<=c.get("maxBytes",t["maxBytes"]) and all(type(x) is int and 0<=x<=255 for x in c["octets"]) else "VALUE_LENGTH"
+    raise AssertionError(kind)
+
+def timing_value(c,d):
+    clocks,obs,budgets=(index(d[k],"TIME_DUPLICATE") for k in ("clocks","observations","budgets"))
+    kind=c["kind"]
+    if kind=="time-from-epoch":
+        a=obs[c["observation"]];return rational_output(int(a["ticks"])*fraction(clocks[a["clock"]]["tickNs"]))
+    a,b=obs[c["from"]],obs[c["to"]]
+    if a["clock"]!=b["clock"]:return "TIME_CROSS_CLOCK"
+    elapsed=(int(b["ticks"])-int(a["ticks"]))*fraction(clocks[a["clock"]]["tickNs"])
+    if kind=="elapsed":return rational_output(elapsed)
+    budget=budgets[c["budget"]]
+    if budget["clock"]!=a["clock"]:return "TIME_CROSS_CLOCK"
+    if elapsed<0:return "TIME_NEGATIVE_AGE"
+    return "ADMIT" if elapsed+int(a["uncertaintyNs"])+int(b["uncertaintyNs"])<=int(c.get("freshnessNs",budget["freshnessNs"])) else "TIME_STALE"
+
+
 def check(root):
     folder = root / "contract"
     manifest = read(root / "release.json")
@@ -94,6 +331,9 @@ def check(root):
     registry = Registry().with_resources((s["$id"], Resource.from_contents(s)) for s in docs.values())
     validators = {name: Draft202012Validator(schema, registry=registry) for name, schema in docs.items()}
     statuses = []
+    semantics = []
+    lib = read(folder / 'semantic-library.example.json')
+    library(lib)
     for corpus, schema_name in CORPORA.items():
         fixture = read(folder / (corpus + ".example.json"))
         for case in read(folder / (corpus + ".cases.json")):
@@ -102,23 +342,38 @@ def check(root):
                 mutate(item, op)
             for op in case.get("remove", []):
                 mutate(item, op, True)
-            statuses.append((case["id"], case["expect"] != "SCHEMA", validators[schema_name].is_valid(item)))
+            valid = validators[schema_name].is_valid(item)
+            statuses.append((case["id"], case["expect"] != "SCHEMA", valid))
+            semantics.append((case["id"],case["expect"],semantic_result(schema_name,item,lib) if valid else "SCHEMA"))
     encoding = read(folder / "encoding.cases.json")
     enc_status = [(c["id"], c["expect"], parse_text(c["text"])) for c in encoding]
+    value_status=[]
+    for c in read(folder/"semantic-library.values.json"):value_status.append((c["id"],c["expect"],semantic_value(c,lib)))
+    clock_fixture=read(folder/"timing.example.json")
+    timing(clock_fixture)
+    for c in read(folder/"timing.values.json"):value_status.append((c["id"],c["expect"],timing_value(c,clock_fixture)))
     all_ids = [case["id"] for name in manifest["artifacts"]
                if name.endswith((".cases.json", ".values.json"))
                for case in read(root / name)]
     trace = read(folder / "trace.json")
     if len(all_ids) != len(set(all_ids)):
         raise AssertionError("Duplicate case IDs")
+    for row in trace:
+        if row['rule'] not in (folder / row['document']).read_text(encoding='utf-8'):
+            raise AssertionError(f"Missing normative rule {row['rule']}")
+        if 'schema' in row:
+            node=read(folder / row['schemaFile'])
+            for token in row['schema'][1:].split('/'):
+                token=token.replace('~1','/').replace('~0','~')
+                node=node[int(token)] if isinstance(node,list) else node[token]
     if set(all_ids) != {case for row in trace for case in row["cases"]}:
         raise AssertionError("Trace coverage mismatch")
-    failures = [identifier for identifier, expected, actual in statuses+enc_status if expected != actual]
+    failures = [identifier for identifier, expected, actual in statuses+enc_status+semantics+value_status if expected != actual]
     report = {"productVersion": version, "inventoryFiles": len(manifest["artifacts"]),
               "structuralCases": len(statuses), "structuralMatches": sum(e == a for _, e, a in statuses),
               "encodingCases": len(enc_status), "encodingMatches": sum(e == a for _, e, a in enc_status),
               "traceableCases": len(all_ids), "rules": len(trace), "failures": failures,
-              "semanticConformance": "NOT EVALUATED", "independentImplementation": "NOT EVALUATED",
+              "portableDeclarationMatches":sum(e==a for _,e,a in semantics), "portableDeclarationCases":len(semantics), "valueMatches":sum(e==a for _,e,a in value_status), "valueCases":len(value_status), "semanticConformance": "PORTABLE CORPUS ONLY", "independentImplementation": "NOT EVALUATED",
               "consumerAcceptance": "NOT EVALUATED", "releaseAuthorization": "NOT EVALUATED"}
     print(json.dumps(report, indent=2))
     return int(bool(failures))
