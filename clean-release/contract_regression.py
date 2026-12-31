@@ -20,6 +20,7 @@ CORPORA = {
     "module-set.extended": "module-set",
     "engineering-package": "engineering-package",
     "value-document": "value-document",
+    "measurement-document": "measurement-document",
 }
 
 def read(path):
@@ -273,6 +274,7 @@ def semantic_result(name,d,lib):
         elif name=="representations":representations(d,lib)
         elif name=="engineering-package":engineering_package(d)
         elif name=="value-document":value_document(d)
+        elif name=="measurement-document":measurement_document(d)
         else:
             lib=d["semanticLibrary"];library(lib)
             for key,fn in [("composition",composition),("timing",timing),("interaction",interaction),("representations",representations)]:
@@ -479,6 +481,31 @@ def value_document(d):
         clocks=index(d["timing"]["clocks"],"TIME_DUPLICATE")
     for e in index(d["entries"],"VALUE_DUPLICATE").values():
         typed_value(e["type"],e["value"],types,clocks)
+
+def measurement_document(d):
+    library(d["semanticLibrary"])
+    timing(d["timing"])
+    units,quantities,frames,_=library_tables(d["semanticLibrary"])
+    observations=index(d["timing"]["observations"],"TIME_DUPLICATE")
+    def checked(x,unsigned=False):
+        n,den=int(x["numerator"]),int(x["denominator"])
+        require((0<=n<=U64 if unsigned else -S64<=n<S64) and 0<den<=U64,"MEAS_BOUND")
+        require(gcd(abs(n),den)==1,"MEAS_RATIONAL")
+        return Fraction(n,den)
+    for m in index(d["measurements"],"MEAS_DUPLICATE").values():
+        require(m["quantity"] in quantities,"MEAS_QUANTITY")
+        require(m["unit"] in units,"MEAS_UNIT")
+        q,u=quantities[m["quantity"]],units[m["unit"]]
+        require(q["dimension"]==u["dimension"],"MEAS_DIMENSION")
+        require(m["referenceFrame"] is None or m["referenceFrame"] in frames,"MEAS_FRAME")
+        require(m["observation"] in observations,"MEAS_OBSERVATION")
+        cu=units[q["unit"]]
+        require(fraction(cu["scale"])==1 and fraction(cu["offset"])==0,"MEAS_CANONICAL_UNIT")
+        if m["quality"]=="unavailable":continue
+        v,cv=checked(m["value"]),checked(m["canonicalValue"])
+        u1,u2=checked(m["absoluteUncertainty"],True),checked(m["canonicalUncertainty"],True)
+        require(cv==v*fraction(u["scale"])+fraction(u["offset"]),"MEAS_CANONICAL_VALUE")
+        require(u2==u1*fraction(u["scale"]),"MEAS_CANONICAL_UNCERTAINTY")
 
 def check(root):
     folder = root / "contract"
