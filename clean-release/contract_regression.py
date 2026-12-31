@@ -340,9 +340,36 @@ def representations(d,lib):
     for m in ms:
         require(m["type"] in types,"BM_TYPE")
         k=types[m["type"]]["kind"]
-        exact=k in {"enum","flags"} if m["representation"]=="decimal-integer-text" else k=="boundedText" if m["representation"]=="utf8-text" else k=="boundedBytes"
-        require(m["classification"]==("exact" if exact else "unsupported"),"BM_CLASSIFICATION")
-        require(m["reason"]==("exact-value-domain" if exact else "kind-mismatch"),"BM_REASON")
+        rep=m["representation"]
+        if rep=="json-integer-53" and k in {"enum","flags"}:
+            values=[int(x["value"]) for x in types[m["type"]]["symbols"]]
+            exact=(max(values) if k=="enum" else sum(values))<=2**53-1
+            classification="exact" if exact else "conditional"
+        elif rep=="utf8-prefix" and k=="boundedText":
+            require("maxUtf8Bytes" in m,"BM_PARAMETER")
+            classification="exact" if m["maxUtf8Bytes"]>=types[m["type"]]["maxUtf8Bytes"] else "lossy"
+        else:
+            exact=k in {"enum","flags"} if rep=="decimal-integer-text" else k=="boundedText" if rep=="utf8-text" else k=="boundedBytes" if rep=="octets" else False
+            classification="exact" if exact else "unsupported"
+        require(("maxUtf8Bytes" in m)==(rep=="utf8-prefix" and k=="boundedText"),"BM_PARAMETER")
+        require(m["classification"]==classification,"BM_CLASSIFICATION")
+        require(m["reason"]=={"exact":"exact-value-domain","unsupported":"kind-mismatch","conditional":"restricted-integer-domain","lossy":"explicit-prefix-loss"}[classification],"BM_REASON")
+    mappings={m["id"]:m for m in ms}
+    for t in index(d.get("trials",[]),"BM_TRIAL_ID").values():
+        require(t["mapping"] in mappings,"BM_TRIAL_REFERENCE")
+        m=mappings[t["mapping"]]
+        source=t["input"]
+        typed_value("@"+m["type"],source,types,{})
+        rep=m["representation"]
+        refused=m["classification"]=="unsupported" or rep=="json-integer-53" and int(source)>2**53-1
+        require(t["outcome"]==("refused" if refused else "represented"),"BM_TRIAL_OUTCOME")
+        if refused:continue
+        output=source
+        if rep=="json-integer-53":output=int(source)
+        elif rep=="utf8-prefix":
+            output=source.encode("utf-8")[:m["maxUtf8Bytes"]].decode("utf-8",errors="ignore")
+        require(type(output) is type(t["output"]) and output==t["output"],"BM_TRIAL_OUTPUT")
+        require(t["loss"]==(rep=="utf8-prefix" and output!=source),"BM_TRIAL_LOSS")
 
 def semantic_result(name,d,lib):
     try:
