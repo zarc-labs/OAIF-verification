@@ -2,9 +2,13 @@
 name: OAIF external reference verification
 on:
   push:
-    branches: [main]
+    # pre-main is where Genesis candidates are assembled, so it needs the same suite as main. Before
+    # this the branch had no push trigger at all: measured 2026-12-31T02:20Z, every run of this workflow
+    # sits on main, and a candidate revision that reached pre-main without a pull request carried no
+    # hosted verdict whatsoever.
+    branches: [main, pre-main]
   pull_request:
-    branches: [main]
+    branches: [main, pre-main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +30,27 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12.16'
+      - name: Confirm this suite also runs on the integration branch
+        # Fail-closed guard for the trigger block above. This repository has no test tree that reads
+        # .github/workflows (measured: the only Python test entry points are edition6/test_stage.py and
+        # edition5/tests/test_decision_verifier.py, both about transfer locks and decision records), so
+        # without this step the `pre-main` coverage could be deleted in a later edit and nothing would
+        # notice. It reads this file from its own checkout (the repository lands at ./verification) and
+        # refuses if either trigger stops naming pre-main.
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import re, sys
+          src = open("verification/.github/workflows/reference-verification.yml", encoding="utf-8").read()
+          for trig in ("push", "pull_request"):
+              m = re.search(r"^  %s:\n(?:[^\n]*\n)*?^    branches: \[([^\]]*)\]" % re.escape(trig), src, re.M)
+              if not m:
+                  sys.exit("%s: no branches list found, so this workflow's coverage is unverifiable" % trig)
+              names = [x.strip() for x in m.group(1).split(",")]
+              if "main" not in names or "pre-main" not in names:
+                  sys.exit("%s covers %s; the consolidated suite must run on pre-main too" % (trig, names))
+              print("%s: %s" % (trig, names))
+          PY
       - name: Verify the transfer lock guards fail closed
         run: python -B verification/edition6/test_stage.py
       - name: Exercise the edition-five decision-record verifier on synthetic fixtures
