@@ -645,6 +645,21 @@ def check(root):
     trace = read(folder / "trace.json")
     if len(all_ids) != len(set(all_ids)):
         raise AssertionError("Duplicate case IDs")
+    import re
+    rule_pattern=r"^\|\s*([A-Z]+-(?:R[0-9]+|IDENTITY))\s*\|"
+    declared_rules={(p.name, match.group(1)) for p in folder.glob("*.md")
+                    for match in re.finditer(rule_pattern,p.read_text(encoding="utf-8"),re.M)}
+    traced_rules={(row["document"],row["rule"]) for row in trace}
+    if traced_rules!=declared_rules or len(trace)!=len(traced_rules) or len({row["rule"] for row in trace})!=len(trace):
+        raise AssertionError("Normative rule coverage or uniqueness mismatch")
+    expected_cases={case["id"]:case["expect"] for name in manifest["artifacts"]
+                    if name.endswith((".cases.json",".values.json")) for case in read(root/name)}
+    def positive(outcome):
+        return not isinstance(outcome,str) or outcome in {"ADMIT","PARSE_ADMIT"}
+    for row in trace:
+        outcomes=[expected_cases[x] for x in row["cases"]]
+        if not any(positive(x) for x in outcomes) or all(positive(x) for x in outcomes):
+            raise AssertionError("Missing accepting/refusing vector for "+row["rule"])
     for row in trace:
         if row['rule'] not in (folder / row['document']).read_text(encoding='utf-8'):
             raise AssertionError(f"Missing normative rule {row['rule']}")
@@ -662,6 +677,14 @@ def check(root):
               "traceableCases": len(all_ids), "rules": len(trace), "failures": failures,
               "portableDeclarationMatches":sum(e==a for _,e,a in semantics), "portableDeclarationCases":len(semantics), "valueMatches":sum(e==a for _,e,a in value_status), "valueCases":len(value_status), "semanticConformance": "PORTABLE CORPUS ONLY", "independentImplementation": "NOT EVALUATED",
               "consumerAcceptance": "NOT EVALUATED", "releaseAuthorization": "NOT EVALUATED"}
+    expected=manifest["evidence"]
+    declared_shape=(expected["structuralRegression"]["expected"],expected["semanticRegression"]["declarationCases"],expected["semanticRegression"]["valueCases"],expected["encodingRegression"]["expected"],expected["traceability"]["cases"],expected["traceability"]["rules"],expected["traceability"]["positiveAndRefusalRules"])
+    actual_shape=(len(statuses),len(semantics),len(value_status),len(enc_status),len(all_ids),len(trace),len(traced_rules))
+    if declared_shape!=actual_shape:raise AssertionError("Manifest declaration counts disagree with corpus")
+    declared_observed=(expected["structuralRegression"]["observedMatches"],expected["semanticRegression"]["declarationMatches"],expected["semanticRegression"]["valueMatches"],expected["encodingRegression"]["observedMatches"])
+    actual_observed=tuple(sum(e==a for _,e,a in rows) for rows in (statuses,semantics,value_status,enc_status))
+    if declared_observed!=actual_observed:raise AssertionError("Manifest observed counts disagree with execution")
+    report["positiveAndRefusalRules"]=len(traced_rules)
     print(json.dumps(report, indent=2))
     return int(bool(failures))
 
