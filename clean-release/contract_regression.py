@@ -272,6 +272,16 @@ def timing(d):
         total=unsigned(b["uncertaintyNs"])+sum(unsigned(s["durationNs"]) for s in b["stages"])
         require(total<=deadline,"TIME_DEADLINE")
 
+    for c in index(d.get("correspondences",[]),"TIME_DUPLICATE").values():
+        require(c["sourceClock"] in clocks and c["targetClock"] in clocks,"TIME_CLOCK")
+        require(c["sourceClock"]!=c["targetClock"],"TIME_CORRESPONDENCE")
+        ratio(c["rate"],"TIME_BOUND","TIME_RATIONAL")
+        ratio(c["offsetNs"],"TIME_BOUND","TIME_RATIONAL",signed=True)
+        a,b=int(c["minimumSourceTick"]),int(c["maximumSourceTick"])
+        require(-S64<=a<S64 and -S64<=b<S64,"TIME_BOUND")
+        require(a<=b,"TIME_INTERVAL")
+        unsigned(c["uncertaintyNs"])
+
 def interaction(d,lib):
     matching_library(d,lib,"IQ_LIBRARY")
     types=library_tables(lib)[3]
@@ -379,6 +389,19 @@ def semantic_value(c,lib):
 def timing_value(c,d):
     clocks,obs,budgets=(index(d[k],"TIME_DUPLICATE") for k in ("clocks","observations","budgets"))
     kind=c["kind"]
+    if kind=="correspondence":
+        mappings=index(d.get("correspondences",[]),"TIME_DUPLICATE")
+        if c["correspondence"] not in mappings:return "TIME_CORRESPONDENCE"
+        if c["observation"] not in obs:return "TIME_CLOCK"
+        m,a=mappings[c["correspondence"]],obs[c["observation"]]
+        if a["clock"]!=m["sourceClock"]:return "TIME_CROSS_CLOCK"
+        ticks=int(a["ticks"])
+        if not int(m["minimumSourceTick"])<=ticks<=int(m["maximumSourceTick"]):return "TIME_INTERVAL"
+        rate=fraction(m["rate"])
+        source=ticks*fraction(clocks[a["clock"]]["tickNs"])
+        target=(source*rate+fraction(m["offsetNs"]))/fraction(clocks[m["targetClock"]]["tickNs"])
+        uncertainty=int(a["uncertaintyNs"])*rate+int(m["uncertaintyNs"])
+        return {"targetTicks":rational_output(target),"uncertaintyNs":rational_output(uncertainty)}
     if kind=="time-from-epoch":
         a=obs[c["observation"]];return rational_output(int(a["ticks"])*fraction(clocks[a["clock"]]["tickNs"]))
     a,b=obs[c["from"]],obs[c["to"]]
