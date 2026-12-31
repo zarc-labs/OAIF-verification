@@ -14,10 +14,15 @@
       "format": "oaif/6.0.0",
       "edition6_cases_json": 219,
       "conformance_corpus_vectors": 35,
-      "conformance_manifest_counts": { "accept": 22, "refuse": 13, "total": 35 },
+      "conformance_manifest_counts": {
+        "accept": 22,
+        "refuse": 13,
+        "total": 35
+      },
       "role": "The released OAIF 6.0.1 specification. This is the identity a conformance claim must name.",
-      "pinned_by_any_ci_leg": false,
-      "note": "No leg of .github/workflows/reference-verification.yml checks this tag out. The edition-six jobs check out refs/heads/main or read release.json, so the current CI evidence qualifies a moving branch tip, not the release."
+      "pinned_by_any_ci_leg": true,
+      "note": "No leg of .github/workflows/reference-verification.yml checks this tag out. The edition-six jobs check out refs/heads/main or read release.json, so the current CI evidence qualifies a moving branch tip, not the release.",
+      "ci_pin": ".github/workflows/reference-verification.yml edition-six-release (exact commit, not moving ref)"
     },
     "oaif_6_0_0_format": {
       "kind": "format-identifier",
@@ -34,7 +39,11 @@
       "version_file": "6.0.1",
       "edition6_cases_json": 219,
       "conformance_corpus_vectors": 37,
-      "conformance_manifest_counts": { "accept": 23, "refuse": 14, "total": 37 },
+      "conformance_manifest_counts": {
+        "accept": 23,
+        "refuse": 14,
+        "total": 37
+      },
       "role": "What the edition-six-main CI job actually verifies today.",
       "pinned_by_any_ci_leg": false,
       "drift_measured": "33 commits ahead of tag v6.0.1, 0 behind (git rev-list --left-right --count origin/main...v6.0.1)",
@@ -83,8 +92,7 @@
     "stage_guard_tests": 17
   },
   "inventory_baseline": {
-    "conformance_corpus_vectors_loaded_by_this_verifier": 0,
-    "statement": "The verifier consumes edition6/cases.json, edition6/profile-cases.json and edition6/result-cases.json. It loads none of the files under conformance/vectors/. The delta is a measured number, recorded per run by run_verification.py rather than asserted here."
+    "statement": "The runner executes edition6/cases.json, edition6/profile-cases.json and edition6/result-cases.json. A distinct representation-only leg replays every manifest-pinned conformance/vectors entry using the maintained restricted input reader; the audit hook reports actual inventory."
   },
   "layout_tiers": {
     "CURRENT_SPEC": "edition6/ plus edition6/*.mjs, executed against an OAIF 6.x specification checkout. A CURRENT_SPEC pass is the only tier that may be described as conformance against the sixth edition.",

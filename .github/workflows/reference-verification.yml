@@ -366,3 +366,52 @@ jobs:
           name: OAIF-6-main-integration
           path: evidence/
           if-no-files-found: error
+  edition-six-release:
+    name: OAIF 6.0.1 exact-release reference check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: verification
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: zarc-labs/OAIF
+          ref: 1114e5a2ac7ad6d445b9a4d613cb460302673de8
+          path: specification
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.16'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.23.5'
+      - name: Verify the exact tagged revision and run its current reference inventory
+        run: |
+          set -euo pipefail
+          test "$(git -C specification rev-parse HEAD)" = 1114e5a2ac7ad6d445b9a4d613cb460302673de8
+          test "$(git -C specification rev-parse 'refs/tags/v6.0.1^{commit}')" = 1114e5a2ac7ad6d445b9a4d613cb460302673de8
+          python -m pip install -r verification/edition6/requirements.txt
+          python -m pip check
+          python -B verification/run_verification.py --spec specification --out-dir evidence --campaign exact-published-6.0.1-reference
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = json.loads(Path("evidence/verification-report.json").read_text())
+          current = [leg for leg in report["legs"] if leg["tier"] == "CURRENT_SPEC"]
+          assert current and all(leg["status"] in ("MATCHED", "MEASURED") for leg in current)
+          assert report["revisions"]["specification"] == "1114e5a2ac7ad6d445b9a4d613cb460302673de8"
+          assert report["revisions"]["verifier"] == os.environ["GITHUB_SHA"]
+          assert report["inventory"]["unexercised_published_corpus_vectors"] == 0
+          assert report["inventory"]["result_cases_json_loaded"]
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: OAIF-6.0.1-exact-release-reference
+          path: evidence/
+          if-no-files-found: error

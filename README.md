@@ -18,7 +18,7 @@ Separately from that self-test, the `edition-five` job now executes the gate its
 
 | identity | exact revision | what it is | CI status |
 |---|---|---|---|
-| release `6.0.1` | tag `v6.0.1` = `1114e5a2ac7ad6d445b9a4d613cb460302673de8` (tree `3c70f235a3617d806c984a02a33bc3e7785580a7`) | the published sixth-edition release; 219 vectors in `edition6/cases.json`, 35 corpus vectors | **no leg of this repository checks it out** |
+| release `6.0.1` | tag `v6.0.1` = `1114e5a2ac7ad6d445b9a4d613cb460302673de8` (tree `3c70f235a3617d806c984a02a33bc3e7785580a7`) | the published sixth-edition release; 219 vectors in `edition6/cases.json`, 35 corpus vectors | checked out by `edition-six-release` at the exact commit; outcome requires hosted execution |
 | format `oaif/6.0.0` | identifier, not a commit | the bundle format every declaration carries; `edition6/check.py` asserts this string and never a release version | asserted by `edition6/candidate.py:24` and the workflow's identity step |
 | branch `main` | `1a04f4a1c65047a312e090398404244fdf13baf9` at measurement | what `edition-six-main` actually verifies today; 219 vectors, 37 corpus vectors | checked out as `refs/heads/main`, a moving ref |
 
@@ -27,12 +27,12 @@ release tag and its conformance corpus differs from the release by two canonical
 `edition-six-main` job is a **main-integration** result and is labelled as one; it is not a verification of
 release 6.0.1, and no document in this repository may say otherwise. Retained runs for both identities live
 in `verification-runs/`. The specification's own `edition6/release.json` also pins a verifier revision
-(`dependencies.verifier`); the runner records that pin and whether it equals the revision actually executed,
-which it does not at either identity today.
+(`dependencies.verifier`); the runner records that pin and whether it equals the revision actually executed.
+The new exact-release job does not assert that pin matches; approval and publication remain separate.
 
 ## Conformance-vector inventory
 
-`run_verification.py` measures the inventory by replaying the current-spec legs under a Python audit hook
+`run_verification.py` measures the inventory by replaying the current-spec legs and their observation rows under a Python audit hook
 (`python -B run_verification.py --worker load-inventory --spec <OAIF-6.0.1-checkout>`) and reporting every
 specification file the verifier actually opens, so the delta is a computed number rather than a claim:
 
@@ -40,13 +40,12 @@ specification file the verifier actually opens, so the delta is a computed numbe
 |---|---|---|---|
 | `edition6/cases.json` semantic vectors | 219 | 219 | yes, all 219, one observation row each |
 | `edition6/profile-cases.json` admission vectors | 75 | 75 | yes, all 75 |
-| `edition6/result-cases.json` result vectors | 8 | 8 | **no** — `edition6/results.py` is reached by no CI job and no runner leg here |
-| `conformance/vectors/*.json` canonicalisation corpus | 35 (22 accept / 13 refuse) | 37 (23 accept / 14 refuse) | **none — delta 35 at the release tag, 37 at main** |
+| `edition6/result-cases.json` result vectors | 8 | 8 | runner checks positive L1 and all published rejection vectors; results recorded per execution |
+| `conformance/vectors/*.json` canonicalisation corpus | 35 (22 accept / 13 refuse) | 37 (23 accept / 14 refuse) | runner checks exact vector inventory, pinned bytes, canonical bytes and rejection reasons; representation only |
 
-The corpus delta is reported, not hidden: those vectors pin byte-identical canonical JSON output and this
-repository exercises them through no leg. Closing it is a scope decision for the OAIF lane and the
-coordinator, because the corpus belongs to the specification repository and its `manifest.json` disclaims
-qualification on its own.
+Historical retained runs reported a corpus coverage gap. New executions have a separate representation
+leg that requires the complete inventory and preserves the corpus disclaimer: matching byte-identical
+canonical JSON is not qualification, independent interoperability, or formal publication authority.
 
 ## Layout: current conformance against predecessor regression
 
