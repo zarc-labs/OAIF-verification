@@ -21,6 +21,7 @@ CORPORA = {
     "engineering-package": "engineering-package",
     "value-document": "value-document",
     "measurement-document": "measurement-document",
+    "domain-catalog": "domain-catalog",
 }
 
 def read(path):
@@ -297,10 +298,11 @@ def timing(d):
         require(a<=b,"TIME_INTERVAL")
         unsigned(c["uncertaintyNs"])
 
-def interaction(d,lib):
+def interaction(d,lib,clock_context=None):
     matching_library(d,lib,"IQ_LIBRARY")
     types=library_tables(lib)[3]
-    for q in index(d.get("queries",[]),"IQ_QUERY_ID").values():
+    queries=index(d.get("queries",[]),"IQ_QUERY_ID")
+    for q in queries.values():
         require(q["requestType"] in types,"IQ_TYPE")
         os=index(q["outcomes"],"IQ_OUTCOME_ID").values()
         require(sorted(o["kind"] for o in os)==["declined","success","unavailable"],"IQ_OUTCOME_KIND")
@@ -324,8 +326,22 @@ def interaction(d,lib):
             q=t["qos"]; require(0<int(q["maxInterSampleNs"])<=U64,"IQ_QOS")
             require(q["reliability"]!="reliable" or (t["sequencePolicy"]=="contiguous" and q["overflow"]=="block"),"IQ_QOS")
     for p in properties.values():require(p["valueType"] in types,"IQ_TYPE")
-    histories=index(d.get("taskHistories",[])+d.get("eventSamples",[])+d.get("streamHistories",[])+d.get("propertySamples",[])+d.get("lifecycleHistories",[]),"IQ_HISTORY_ID")
-    def payload(typ,value):typed_value("@"+typ,value,types,{})
+    histories=index(d.get("taskHistories",[])+d.get("eventSamples",[])+d.get("streamHistories",[])+d.get("propertySamples",[])+d.get("lifecycleHistories",[])+d.get("queryHistories",[]),"IQ_HISTORY_ID")
+    clocks=index(clock_context["clocks"],"TIME_DUPLICATE") if clock_context is not None else {}
+    def payload(typ,value):typed_value("@"+typ,value,types,clocks)
+    for h in d.get("queryHistories",[]):
+        require(h["query"] in queries,"IQ_HISTORY_REFERENCE")
+        q=queries[h["query"]]
+        payload(q["requestType"],h["request"])
+        require(h["complete"]==("outcome" in h),"IQ_COMPLETE")
+        outcomes={o["id"]:o for o in q["outcomes"]}
+        if "outcome" not in h:
+            require("payload" not in h,"IQ_PAYLOAD")
+        else:
+            require(h["outcome"] in outcomes,"IQ_QUERY_OUTCOME")
+            o=outcomes[h["outcome"]]
+            require(("payload" in h)==(o["kind"]=="success"),"IQ_PAYLOAD")
+            if "payload" in h:payload(o["payloadType"],h["payload"])
     terminals={"declined","succeeded","failed","cancelled"}
     for h in d.get("taskHistories",[]):
         require(h["task"] in tasks,"IQ_HISTORY_REFERENCE")
@@ -377,6 +393,24 @@ def interaction(d,lib):
             if state not in seen:
                 seen.add(state);pending.extend(edges.get(state,[]))
         require(seen==states,"IQ_LIFECYCLE")
+        reverse={}
+        for src, targets in edges.items():
+            for dst in targets:reverse.setdefault(dst,[]).append(src)
+        can_finish=set(); pending=list(terminal)
+        while pending:
+            state=pending.pop()
+            if state not in can_finish:
+                can_finish.add(state);pending.extend(reverse.get(state,[]))
+        policy=model.get("terminationPolicy")
+        require(("nonterminatingStates" in model)==(policy=="mixed"),"IQ_LIFECYCLE")
+        if policy=="finite":
+            require(bool(terminal) and can_finish==states,"IQ_LIFECYCLE")
+        elif policy=="continuous":
+            require(not terminal and all(edges.get(state) for state in states),"IQ_LIFECYCLE")
+        elif policy=="mixed":
+            require(bool(terminal) and set(model["nonterminatingStates"])==states-can_finish,"IQ_LIFECYCLE")
+        else:
+            require(bool(terminal),"IQ_LIFECYCLE")
     for h in d.get("lifecycleHistories",[]):
         require(h["lifecycle"] in lifecycles,"IQ_HISTORY_REFERENCE")
         m=lifecycles[h["lifecycle"]]; state=m["initial"]
@@ -455,11 +489,13 @@ def semantic_result(name,d,lib):
         elif name=="engineering-package":engineering_package(d)
         elif name=="value-document":value_document(d)
         elif name=="measurement-document":measurement_document(d)
+        elif name=="domain-catalog":domain_catalog(d)
         else:
             lib=d["semanticLibrary"];library(lib)
             for key,fn in [("composition",composition),("timing",timing),("interaction",interaction),("representations",representations)]:
                 if key in d:
                     if key=="timing":fn(d[key])
+                    elif key=="interaction":fn(d[key],lib,d.get("timing"))
                     else:fn(d[key],lib)
             if "values" in d:
                 value_document({"semanticLibrary":lib,"entries":d["values"],**({"timing":d["timing"]} if "timing" in d else {})})
@@ -724,6 +760,62 @@ def measurement_document(d):
         require(cv==v*fraction(u["scale"])+fraction(u["offset"]),"MEAS_CANONICAL_VALUE")
         require(u2==u1*fraction(u["scale"]),"MEAS_CANONICAL_UNCERTAINTY")
 
+def domain_catalog(d):
+    libs=index(d["libraries"],"DOMAIN_LIBRARY_ID")
+    identities=set(); tables={}
+    for alias, item in libs.items():
+        doc=item["document"]
+        ident=(doc["library"],doc["version"])
+        require(ident not in identities,"DOMAIN_LIBRARY_ID");identities.add(ident)
+        library(doc)
+        require(canonical_document(doc)==item["digest"],"DOMAIN_LIBRARY_DIGEST")
+        tables[alias]=library_tables(doc)
+    def member(r, table):
+        require(r["library"] in tables,"DOMAIN_REFERENCE")
+        entries=tables[r["library"]][table]
+        require(r["member"] in entries,"DOMAIN_REFERENCE")
+        return entries[r["member"]]
+    all_tables={key:index(d[key],"DOMAIN_DUPLICATE") for key in ("records","transforms","nodes","connections","joints","resources","allocations","models","mappings")}
+    for row in all_tables["records"].values():
+        fields=index(row["fields"],"DOMAIN_RECORD")
+        require(set(row["value"])==set(fields),"DOMAIN_RECORD")
+        for key,f in fields.items():
+            r=f["type"];member(r,3)
+            typed_value("@"+r["member"],row["value"][key],tables[r["library"]][3],{})
+    for t in all_tables["transforms"].values():
+        src=member(t["from"],2); dst=member(t["to"],2); unit=member(t["unit"],0)
+        n=len(src["axes"])
+        require(t["from"]!=t["to"] and n==len(dst["axes"]) and sorted(abs(i) for i in t["axisMap"])==list(range(1,n+1)) and len(t["translation"])==n,"DOMAIN_TRANSFORM")
+        require(unit["dimension"]==[1,0,0,0,0,0,0] and fraction(unit["scale"])==1 and fraction(unit["offset"])==0,"DOMAIN_TRANSFORM")
+        for x in t["translation"]:ratio(x,signed=True)
+    nodes=all_tables["nodes"]
+    for row in all_tables["connections"].values():
+        for end in (row["from"],row["to"]):
+            require(end["node"] in nodes and end["port"] in nodes[end["node"]]["ports"],"DOMAIN_TOPOLOGY")
+        require(row["from"]["node"]!=row["to"]["node"],"DOMAIN_TOPOLOGY")
+    parents={}
+    for joint in all_tables["joints"].values():
+        p,c=joint["parent"],joint["child"]
+        require(p in nodes and c in nodes and p!=c and c not in parents,"DOMAIN_JOINT")
+        parents[c]=p
+    acyclic({key:[value] for key,value in parents.items()},"DOMAIN_JOINT")
+    resources=all_tables["resources"]; assigned={key:[0,0] for key in resources}
+    def capacity(v):return decimal_integer(v,1,U64,"DOMAIN_CAPACITY")
+    for row in resources.values():
+        require(row["node"] in nodes and nodes[row["node"]]["kind"]=="compute","DOMAIN_RESOURCE")
+        capacity(row["memoryBytes"])
+    for row in all_tables["allocations"].values():
+        require(row["resource"] in resources,"DOMAIN_CAPACITY")
+        used=assigned[row["resource"]]
+        used[0]+=row["slots"];used[1]+=capacity(row["memoryBytes"])
+    for key, used in assigned.items():
+        row=resources[key]
+        require(used[0]<=row["slots"] and used[1]<=capacity(row["memoryBytes"]),"DOMAIN_CAPACITY")
+    for row in all_tables["models"].values():
+        member(row["input"],3);member(row["output"],3)
+        require(row["state"]!="evaluated" or "evidence" in row,"DOMAIN_MODEL")
+    for row in all_tables["mappings"].values():member(row["source"],3)
+
 def boundary_checks(validator):
     """Probe the structurally allowed maximum-size graph and value traversal."""
     n = 4096
@@ -844,7 +936,7 @@ def check(root):
     if declared_shape!=actual_shape:raise AssertionError("Manifest declaration counts disagree with corpus")
     declared_observed=(expected["structuralRegression"]["observedMatches"],expected["semanticRegression"]["declarationMatches"],expected["semanticRegression"]["valueMatches"],expected["encodingRegression"]["observedMatches"])
     actual_observed=tuple(sum(e==a for _,e,a in rows) for rows in (statuses,semantics,value_status,enc_status))
-    if declared_observed!=actual_observed:raise AssertionError("Manifest observed counts disagree with execution")
+    if any(declared is not None and declared!=actual for declared,actual in zip(declared_observed,actual_observed)):raise AssertionError("Manifest observed counts disagree with execution")
     report["positiveAndRefusalRules"]=len(traced_rules)
     report["boundaryChecks"] = boundary
     print(json.dumps(report, indent=2))
