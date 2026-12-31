@@ -169,12 +169,17 @@ def library(d):
     graph={}
     for ident,t in types.items():
         k=t["kind"]
-        names=[f["type"] for f in t["fields"]] if k=="record" else [t["element"]] if k in {"array","sequence","optional"} else [a["type"] for a in t["alternatives"]] if k=="variant" else []
+        names=[f["type"] for f in t["fields"]] if k=="record" else [t["element"]] if k in {"array","sequence","optional","tensor"} else [t["valueType"]] if k=="map" else [a["type"] for a in t["alternatives"]] if k=="variant" else []
         if k=="variant":require(len({a["tag"] for a in t["alternatives"]})==len(t["alternatives"]),"SEM_DUPLICATE_ALTERNATIVE")
         graph[ident]=[name[1:] for name in names if name.startswith("@")]
         require(all(ref in types for ref in graph[ident]),"SEM_UNRESOLVED_TYPE")
     acyclic(graph,"SEM_TYPE_CYCLE")
+    from math import prod
     for ident,t in types.items():
+        if t["kind"]=="tensor":
+            element=t["element"]
+            require(element in NUMERIC or (element.startswith("@") and types[element[1:]]["kind"]=="fixed"),"SEM_TENSOR_ELEMENT")
+            require(prod(t["shape"])<=1048576,"SEM_TENSOR_SIZE")
         if t["kind"] in {"enum","flags"}:
             symbols=t["symbols"]
             require(len({x["name"] for x in symbols})==len(symbols),"SEM_DUPLICATE_SYMBOL_NAME")
@@ -306,13 +311,20 @@ def interaction(d,lib):
     tasks=index(d.get("tasks",[]),"IQ_PATTERN_ID")
     events=index(d.get("events",[]),"IQ_PATTERN_ID")
     streams=index(d.get("streams",[]),"IQ_PATTERN_ID")
-    names=[q["id"] for q in d.get("queries",[])]+list(tasks)+list(events)+list(streams)
+    properties=index(d.get("properties",[]),"IQ_PATTERN_ID")
+    lifecycles=index(d.get("lifecycles",[]),"IQ_PATTERN_ID")
+    names=[q["id"] for q in d.get("queries",[])]+list(tasks)+list(events)+list(streams)+list(properties)+list(lifecycles)
     require(len(names)==len(set(names)),"IQ_PATTERN_ID")
     for t in tasks.values():
         require(all(t[k] in types for k in ("requestType","progressType","resultType","errorType")),"IQ_TYPE")
     for t in events.values():require(t["payloadType"] in types,"IQ_TYPE")
-    for t in streams.values():require(t["itemType"] in types,"IQ_TYPE")
-    histories=index(d.get("taskHistories",[])+d.get("eventSamples",[])+d.get("streamHistories",[]),"IQ_HISTORY_ID")
+    for t in streams.values():
+        require(t["itemType"] in types,"IQ_TYPE")
+        if "qos" in t:
+            q=t["qos"]; require(0<int(q["maxInterSampleNs"])<=U64,"IQ_QOS")
+            require(q["reliability"]!="reliable" or (t["sequencePolicy"]=="contiguous" and q["overflow"]=="block"),"IQ_QOS")
+    for p in properties.values():require(p["valueType"] in types,"IQ_TYPE")
+    histories=index(d.get("taskHistories",[])+d.get("eventSamples",[])+d.get("streamHistories",[])+d.get("propertySamples",[])+d.get("lifecycleHistories",[]),"IQ_HISTORY_ID")
     def payload(typ,value):typed_value("@"+typ,value,types,{})
     terminals={"declined","succeeded","failed","cancelled"}
     for h in d.get("taskHistories",[]):
@@ -335,12 +347,64 @@ def interaction(d,lib):
     for h in d.get("streamHistories",[]):
         require(h["stream"] in streams,"IQ_HISTORY_REFERENCE")
         t=streams[h["stream"]]
-        prev=-1
+        prev=-1; prev_time=None
         for sample in h["samples"]:
             n=sample["sequence"]
             require(n==prev+1 if t["sequencePolicy"]=="contiguous" else n>prev,"IQ_SEQUENCE")
             payload(t["itemType"],sample["payload"])
             prev=n
+            require(("elapsedNs" in sample)==("qos" in t),"IQ_QOS_HISTORY")
+            if "qos" in t:
+                now=int(sample["elapsedNs"])
+                require(0<=now<=U64 and (now==0 if prev_time is None else 0<now-prev_time<=int(t["qos"]["maxInterSampleNs"])),"IQ_QOS_HISTORY")
+                prev_time=now
+    for sample in d.get("propertySamples",[]):
+        require(sample["property"] in properties,"IQ_HISTORY_REFERENCE")
+        p=properties[sample["property"]]
+        require(sample["observation"]!="accepted-write" or p["access"]=="read-write","IQ_PROPERTY_WRITE")
+        payload(p["valueType"],sample["value"])
+    for model in lifecycles.values():
+        states=set(model["states"]); terminal=set(model["terminal"])
+        require(model["initial"] in states and terminal<=states,"IQ_LIFECYCLE")
+        transitions=index(model["transitions"],"IQ_LIFECYCLE"); keys=set(); edges={}
+        for t in transitions.values():
+            key=(t["from"],t["trigger"])
+            require(t["from"] in states and t["to"] in states and t["from"] not in terminal and key not in keys,"IQ_LIFECYCLE")
+            keys.add(key);edges.setdefault(t["from"],[]).append(t["to"])
+        seen=set(); pending=[model["initial"]]
+        while pending:
+            state=pending.pop()
+            if state not in seen:
+                seen.add(state);pending.extend(edges.get(state,[]))
+        require(seen==states,"IQ_LIFECYCLE")
+    for h in d.get("lifecycleHistories",[]):
+        require(h["lifecycle"] in lifecycles,"IQ_HISTORY_REFERENCE")
+        m=lifecycles[h["lifecycle"]]; state=m["initial"]
+        require(h["initial"]==state,"IQ_LIFECYCLE_HISTORY")
+        ts={t["id"]:t for t in m["transitions"]}
+        for ident in h["transitions"]:
+            require(ident in ts and ts[ident]["from"]==state,"IQ_LIFECYCLE_HISTORY")
+            state=ts[ident]["to"]
+        require(h["complete"]==(state in m["terminal"]),"IQ_LIFECYCLE_HISTORY")
+    def version(v):return tuple((len(part),part) for part in v.split("."))
+    providers=index(d.get("providers",[]),"IQ_OFFER"); requirements=index(d.get("requirements",[]),"IQ_REQUIREMENT")
+    for provider in providers.values():
+        keys=set()
+        for o in provider["offers"]:
+            k=(o["pattern"],o["version"])
+            require(o["pattern"] in names and k not in keys,"IQ_OFFER")
+            keys.add(k)
+    for r in requirements.values():
+        require(r["pattern"] in names and version(r["minimumVersion"])<=version(r["maximumVersion"]),"IQ_REQUIREMENT")
+    matches={}
+    for rid,r in requirements.items():
+        matches[rid]={(pid,o["version"]) for pid,p in providers.items() for o in p["offers"] if o["pattern"]==r["pattern"] and version(r["minimumVersion"])<=version(o["version"])<=version(r["maximumVersion"]) and set(r["features"])<=set(o["features"])}
+    for sel in index(d.get("selections",[]),"IQ_SELECTION").values():
+        require(sel["requirement"] in matches,"IQ_SELECTION")
+        eligible=matches[sel["requirement"]]
+        if sel["outcome"]=="selected":
+            require("provider" in sel and "version" in sel and (sel["provider"],sel["version"]) in eligible,"IQ_SELECTION")
+        else: require("provider" not in sel and "version" not in sel and not eligible,"IQ_SELECTION")
 
 def representations(d,lib):
     matching_library(d,lib,"BM_LIBRARY")
@@ -587,6 +651,18 @@ def typed_value(name,value,types,clocks):
                 alts={a["tag"]:a["type"] for a in t["alternatives"]}
                 require(type(value) is dict and set(value)=={"tag","value"} and type(value["tag"]) is str and value["tag"] in alts,"VALUE_VARIANT")
                 work.append(iter(((alts[value["tag"]], value["value"]),)))
+            elif k=="map":
+                require(type(value) is dict and len(value)<=t["maxEntries"] and all(type(key) is str and 0<len(key.encode("utf-8"))<=t["maxKeyUtf8Bytes"] for key in value),"VALUE_MAP")
+                work.append(iter([(t["valueType"], v) for v in value.values()]))
+            elif k=="tensor":
+                from math import prod
+                require(type(value) is list and len(value)==prod(t["shape"]),"VALUE_LENGTH")
+                work.append(iter([(t["element"], v) for v in value]))
+            elif k=="rational":
+                require(type(value) is dict and set(value)=={"numerator","denominator"},"VALUE_RATIONAL")
+                n=decimal_integer(value["numerator"],-S64,S64-1,"VALUE_RATIONAL")
+                den=decimal_integer(value["denominator"],1,U64,"VALUE_RATIONAL")
+                require(gcd(abs(n),den)==1,"VALUE_RATIONAL")
             elif k=="boundedText":
                 require(type(value) is str and len(value.encode("utf-8"))<=t["maxUtf8Bytes"],"VALUE_LENGTH")
             elif k=="boundedBytes":
