@@ -115,9 +115,9 @@ def acyclic(graph, code):
 def fraction(x):
     return Fraction(int(x["numerator"]),int(x["denominator"]))
 
-def ratio(x, bound="SEM_RATIONAL_BOUND", reduced="SEM_RATIONAL_REDUCED"):
+def ratio(x, bound="SEM_RATIONAL_BOUND", reduced="SEM_RATIONAL_REDUCED", signed=False):
     n,d=int(x["numerator"]),int(x["denominator"])
-    require(-S64<=n<=U64 and 0<d<=U64,bound)
+    require((-S64<=n<S64 if signed else 0<n<=U64) and 0<d<=U64,bound)
     require(gcd(abs(n),d)==1,reduced)
     return Fraction(n,d)
 
@@ -148,7 +148,7 @@ def library_tables(d):
 def library(d):
     units,quantities,frames,types=library_tables(d)
     for u in units.values():
-        ratio(u["scale"]);ratio(u["offset"])
+        ratio(u["scale"]);ratio(u["offset"],signed=True)
     for q in quantities.values():
         require(q["unit"] in units,"SEM_UNRESOLVED_UNIT")
         require(q["dimension"]==units[q["unit"]]["dimension"],"SEM_QUANTITY_DIMENSION")
@@ -173,7 +173,7 @@ def library(d):
             require(all(0<=v<2**t["bits"] for v in values),"SEM_SYMBOL_BOUND")
             if t["kind"]=="flags":require(all(v>0 and v&(v-1)==0 for v in values),"SEM_FLAG_BIT")
         elif t["kind"]=="fixed":
-            ratio(t["scale"]);ratio(t["offset"])
+            ratio(t["scale"]);ratio(t["offset"],signed=True)
         elif t["kind"]=="record":
             fs=t["fields"]
             require(len({x["name"] for x in fs})==len(fs),"SEM_DUPLICATE_FIELD")
@@ -221,6 +221,36 @@ def composition(d,lib):
         targets.add(key)
         graph.setdefault(source["instance"],[]).append(target["instance"])
     acyclic(graph,"CMP_LINK_CYCLE")
+
+    # Cardinality and configuration viewpoints use the same port and link tables.
+    def bounds(p):
+        c=p.get("cardinality",{"minimum":0,"maximum":1 if p["direction"]=="in" else 4096})
+        require(c["minimum"]<=c["maximum"] and (p["direction"]!="in" or c["maximum"]<=1),"CMP_CARDINALITY")
+        return c["minimum"],c["maximum"]
+    for ports in components.values():
+        for p in ports.values():bounds(p)
+    def count_ports(active,selected):
+        counts={}
+        for lid in selected:
+            link=links[lid]
+            for ep in (link["source"],link["target"]):
+                key=(ep["instance"],ep["port"])
+                counts[key]=counts.get(key,0)+1
+        for ident in active:
+            i=instances[ident]
+            for port,p in components[(i["component"],i["version"])].items():
+                lo,hi=bounds(p)
+                require(lo<=counts.get((ident,port),0)<=hi,"CMP_CARDINALITY")
+    count_ports(instances,links)
+    for c in index(d.get("configurations",[]),"CMP_DUPLICATE_ID").values():
+        active,selected=set(c["instances"]),set(c["links"])
+        require(active<=instances.keys() and selected<=links.keys(),"CMP_CONFIGURATION_REFERENCE")
+        require(all(links[lid]["source"]["instance"] in active and links[lid]["target"]["instance"] in active for lid in selected),"CMP_CONFIGURATION_CLOSURE")
+        count_ports(active,selected)
+    for v in index(d.get("viewpoints",[]),"CMP_DUPLICATE_ID").values():
+        active,selected=set(v["instances"]),set(v["links"])
+        require(set(v["groups"])<=groups.keys() and active<=instances.keys() and selected<=links.keys(),"CMP_VIEW_REFERENCE")
+        require(all(links[lid]["source"]["instance"] in active and links[lid]["target"]["instance"] in active for lid in selected),"CMP_VIEW_CLOSURE")
 
 def unsigned(x):
     value=int(x);require(0<=value<=U64,"TIME_BOUND");return value
