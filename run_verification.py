@@ -120,7 +120,11 @@ class Runner:
         self.args = args
         self.legs: list[dict] = []
         self.scope = json.loads((ROOT / "verification-scope.json").read_text(encoding="utf-8"))
-        self.out_dir = args.out_dir
+        # Legs execute with cwd=ROOT and receive these paths, so a relative --out-dir has to be
+        # anchored to ROOT rather than to the caller's directory: otherwise the directory is
+        # created where the runner was invoked while every child writes where ROOT is, and the
+        # report only looks reproducible from inside a checkout.
+        self.out_dir = args.out_dir if args.out_dir.is_absolute() else (ROOT / args.out_dir).resolve()
         self.out_dir.mkdir(parents=True, exist_ok=True)
 
     def add(self, name: str, tier: str, argv, applicability: str, expectation: str, *,
