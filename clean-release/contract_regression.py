@@ -18,10 +18,13 @@ CORPORA = {
     "representations": "representations",
     "module-set": "module-set",
     "module-set.extended": "module-set",
+    "engineering-package": "engineering-package",
 }
 
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_pairs, parse_constant=nonfinite, parse_float=Decimal)
+    scalar_sequences(value)
+    return value
 
 def unique_pairs(items):
     result = {}
@@ -265,6 +268,7 @@ def semantic_result(name,d,lib):
         elif name=="composition":composition(d,lib)
         elif name=="interaction":interaction(d,lib)
         elif name=="representations":representations(d,lib)
+        elif name=="engineering-package":engineering_package(d)
         else:
             lib=d["semanticLibrary"];library(lib)
             for key,fn in [("composition",composition),("timing",timing),("interaction",interaction),("representations",representations)]:
@@ -311,6 +315,98 @@ def timing_value(c,d):
     if elapsed<0:return "TIME_NEGATIVE_AGE"
     return "ADMIT" if elapsed+int(a["uncertaintyNs"])+int(b["uncertaintyNs"])<=int(c.get("freshnessNs",budget["freshnessNs"])) else "TIME_STALE"
 
+
+def canonical_document(value):
+    """OAIF package canonical identity domain; no claim of authentication."""
+    import hashlib
+    def validate(v):
+        if isinstance(v, dict):
+            for k, item in v.items():
+                k.encode("utf-8", errors="strict")
+                validate(item)
+        elif isinstance(v, list):
+            for item in v:
+                validate(item)
+        elif type(v) is int:
+            require(-(2**53-1)<=v<=2**53-1,"EP_CANONICAL_DOMAIN")
+        elif isinstance(v,str):
+            v.encode("utf-8",errors="strict")
+        elif v is None or type(v) is bool: pass
+        else: raise Refusal("EP_CANONICAL_DOMAIN")
+    validate(value)
+    raw=json.dumps(value,ensure_ascii=True,sort_keys=True,separators=(",",":"),allow_nan=False).encode("ascii")
+    return hashlib.sha256(raw).hexdigest()
+
+def engineering_package(d):
+    require(d["id"].startswith(d["namespace"]+"."),"EP_NAMESPACE")
+    artifacts={}
+    identities=set()
+    def key(a):return (a["id"],a["version"],a["digest"])
+    for a in d["artifacts"]:
+        pair=(a["id"],a["version"])
+        require(pair not in identities,"EP_DUPLICATE")
+        identities.add(pair)
+        doc=a["document"]
+        require(doc["id"]==a["id"] and doc["version"]==a["version"],"EP_ARTIFACT_IDENTITY")
+        require(canonical_document(doc)==a["digest"],"EP_DIGEST")
+        require(semantic_result("module-set",doc,doc["semanticLibrary"])=="ADMIT","EP_MODULE")
+        artifacts[key(a)]=a
+    def resolve(a):
+        k=key(a)
+        require(k in artifacts,"EP_ARTIFACT_REFERENCE")
+        return artifacts[k]
+    graph={}
+    for k,a in artifacts.items():
+        edges=[key(resolve(r)) for r in a["dependsOn"]]
+        require(len(set(edges))==len(edges),"EP_DUPLICATE")
+        graph[k]=edges
+    acyclic(graph,"EP_DEPENDENCY_CYCLE")
+    passports=index(d["passports"],"EP_DUPLICATE")
+    requirements=index(d["requirements"],"EP_DUPLICATE")
+    assessments=index(d["assessments"],"EP_DUPLICATE")
+    evidence=index(d["evidence"],"EP_DUPLICATE")
+    decisions=index(d["decisions"],"EP_DUPLICATE")
+    capabilities={}
+    for p in passports.values():
+        require(p["id"].startswith(p["organization"]+"."),"EP_NAMESPACE")
+        c=p["component"]
+        a=resolve(c["artifact"])
+        components=a["document"].get("composition",{}).get("components",[])
+        found=[x for x in components if x["id"]==c["id"] and x["version"]==c["version"]]
+        require(len(found)==1,"EP_COMPONENT")
+        ports=index(found[0]["ports"],"EP_PORT")
+        caps=index(p["capabilities"],"EP_CAPABILITY_ID")
+        capabilities[p["id"]]=caps
+        for cap in caps.values():
+            require(cap["port"] in ports,"EP_PORT")
+            require(ports[cap["port"]]["direction"]==("out" if cap["direction"]=="provided" else "in"),"EP_DIRECTION")
+        for model in p["models"]:resolve(model)
+    for r in requirements.values():
+        require(r["subject"] in passports,"EP_REQUIREMENT_SUBJECT")
+        require(r["capability"] in capabilities[r["subject"]],"EP_REQUIREMENT_CAPABILITY")
+    for a in assessments.values():
+        require(a["requirement"] in requirements,"EP_ASSESSMENT_REQUIREMENT")
+        r=requirements[a["requirement"]]
+        require(a["subject"]==r["subject"],"EP_ASSESSMENT_SUBJECT")
+        resolve(a["artifact"])
+        require(a["artifact"]==passports[a["subject"]]["component"]["artifact"],"EP_ASSESSMENT_ARTIFACT")
+    for e in evidence.values():
+        require(e["assessment"] in assessments,"EP_EVIDENCE_ASSESSMENT")
+        a=assessments[e["assessment"]]
+        resolve(e["artifact"])
+        require(e["artifact"]==a["artifact"],"EP_EVIDENCE_ARTIFACT")
+        require(e["outcome"]==("matched" if e["observed"]==a["expected"] else "mismatched"),"EP_EVIDENCE_OUTCOME")
+    for p in passports.values():
+        for e in p["evidence"]:
+            require(e in evidence and assessments[evidence[e]["assessment"]]["subject"]==p["id"],"EP_PASSPORT_EVIDENCE")
+    for decision in decisions.values():
+        require(decision["assessment"] in assessments,"EP_DECISION_EVIDENCE")
+        a=assessments[decision["assessment"]]
+        require(decision["subject"]==a["subject"],"EP_DECISION_SUBJECT")
+        require(decision["evidence"] in evidence and evidence[decision["evidence"]]["assessment"]==a["id"],"EP_DECISION_EVIDENCE")
+        e=evidence[decision["evidence"]]
+        if decision["outcome"]=="accepted":
+            require(decision["basis"]=="recorded-review" and e["provenance"]["basis"]=="measured" and a["expected"]==e["observed"]=="satisfied" and e["outcome"]=="matched","EP_DECISION_ACCEPTANCE")
 
 def check(root):
     folder = root / "contract"
