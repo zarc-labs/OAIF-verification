@@ -19,6 +19,7 @@ CORPORA = {
     "module-set": "module-set",
     "module-set.extended": "module-set",
     "engineering-package": "engineering-package",
+    "value-document": "value-document",
 }
 
 def read(path):
@@ -156,9 +157,11 @@ def library(d):
     acyclic({k:[v["parent"]] if "parent" in v else [] for k,v in frames.items()},"SEM_FRAME_CYCLE")
     graph={}
     for ident,t in types.items():
-        if t["kind"]=="record":
-            graph[ident]=[f["type"][1:] for f in t["fields"] if f["type"].startswith("@")]
-            require(all(ref in types for ref in graph[ident]),"SEM_UNRESOLVED_TYPE")
+        k=t["kind"]
+        names=[f["type"] for f in t["fields"]] if k=="record" else [t["element"]] if k in {"array","sequence","optional"} else [a["type"] for a in t["alternatives"]] if k=="variant" else []
+        if k=="variant":require(len({a["tag"] for a in t["alternatives"]})==len(t["alternatives"]),"SEM_DUPLICATE_ALTERNATIVE")
+        graph[ident]=[name[1:] for name in names if name.startswith("@")]
+        require(all(ref in types for ref in graph[ident]),"SEM_UNRESOLVED_TYPE")
     acyclic(graph,"SEM_TYPE_CYCLE")
     for ident,t in types.items():
         if t["kind"] in {"enum","flags"}:
@@ -269,6 +272,7 @@ def semantic_result(name,d,lib):
         elif name=="interaction":interaction(d,lib)
         elif name=="representations":representations(d,lib)
         elif name=="engineering-package":engineering_package(d)
+        elif name=="value-document":value_document(d)
         else:
             lib=d["semanticLibrary"];library(lib)
             for key,fn in [("composition",composition),("timing",timing),("interaction",interaction),("representations",representations)]:
@@ -407,6 +411,74 @@ def engineering_package(d):
         e=evidence[decision["evidence"]]
         if decision["outcome"]=="accepted":
             require(decision["basis"]=="recorded-review" and e["provenance"]["basis"]=="measured" and a["expected"]==e["observed"]=="satisfied" and e["outcome"]=="matched","EP_DECISION_ACCEPTANCE")
+
+def decimal_integer(value, low, high, code="VALUE_INTEGER"):
+    import re
+    require(type(value) is str and re.fullmatch(r"0|-?[1-9][0-9]{0,19}",value) is not None,code)
+    n=int(value)
+    require(low<=n<=high,code)
+    return n
+
+def typed_value(name,value,types,clocks):
+    import re
+    if name.startswith("@"):
+        require(name[1:] in types,"VALUE_TYPE")
+        t=types[name[1:]]
+        k=t["kind"]
+        if k in {"enum","flags"}:
+            n=decimal_integer(value,0,2**t["bits"]-1,"VALUE_ENUM" if k=="enum" else "VALUE_FLAGS")
+            symbols=[int(x["value"]) for x in t["symbols"]]
+            require(n in symbols if k=="enum" else n & ~sum(symbols)==0,"VALUE_ENUM" if k=="enum" else "VALUE_FLAGS")
+        elif k=="fixed":
+            decimal_integer(value,*storage_limits(t["storage"]))
+        elif k=="record":
+            fields={f["name"]:f for f in t["fields"]}
+            require(type(value) is dict and set(value)<=set(fields) and all(f["optional"] or f["name"] in value for f in fields.values()),"VALUE_RECORD")
+            for key,v in value.items():typed_value(fields[key]["type"],v,types,clocks)
+        elif k in {"array","sequence"}:
+            require(type(value) is list and (len(value)==t["length"] if k=="array" else len(value)<=t["maxLength"]),"VALUE_LENGTH")
+            for v in value:typed_value(t["element"],v,types,clocks)
+        elif k=="optional":
+            if value is not None:typed_value(t["element"],value,types,clocks)
+        elif k=="variant":
+            alts={a["tag"]:a["type"] for a in t["alternatives"]}
+            require(type(value) is dict and set(value)=={"tag","value"} and type(value["tag"]) is str and value["tag"] in alts,"VALUE_VARIANT")
+            typed_value(alts[value["tag"]],value["value"],types,clocks)
+        elif k=="boundedText":
+            require(type(value) is str and len(value.encode("utf-8"))<=t["maxUtf8Bytes"],"VALUE_LENGTH")
+        elif k=="boundedBytes":
+            require(type(value) is list and len(value)<=t["maxBytes"] and all(type(x) is int and 0<=x<=255 for x in value),"VALUE_LENGTH")
+        else: raise Refusal("VALUE_TYPE")
+    elif name.startswith(("int","uint")):
+        decimal_integer(value,*storage_limits(name))
+    elif name in {"float16","float32","float64"}:
+        width,exponent,fraction_bits={"float16":(4,5,10),"float32":(8,8,23),"float64":(16,11,52)}[name]
+        require(type(value) is str and re.fullmatch(r"[0-9a-f]{"+str(width)+"}",value) is not None,"VALUE_FLOAT")
+        require((int(value,16)>>fraction_bits)&((1<<exponent)-1)!=(1<<exponent)-1,"VALUE_FLOAT")
+    elif name=="bool":
+        require(type(value) is bool,"VALUE_TYPE")
+    elif name=="string":
+        require(type(value) is str,"VALUE_TYPE")
+        value.encode("utf-8")
+    elif name=="bytes":
+        require(type(value) is list and all(type(x) is int and 0<=x<=255 for x in value),"VALUE_TYPE")
+    elif name=="duration":
+        decimal_integer(value,-S64,S64-1)
+    elif name=="timestamp":
+        require(type(value) is dict and set(value)=={"clock","ticks"} and type(value["clock"]) is str and value["clock"] in clocks,"VALUE_CLOCK")
+        decimal_integer(value["ticks"],-S64,S64-1,"VALUE_CLOCK")
+    else: raise Refusal("VALUE_TYPE")
+
+def value_document(d):
+    lib=d["semanticLibrary"]
+    library(lib)
+    types=library_tables(lib)[3]
+    clocks={}
+    if "timing" in d:
+        timing(d["timing"])
+        clocks=index(d["timing"]["clocks"],"TIME_DUPLICATE")
+    for e in index(d["entries"],"VALUE_DUPLICATE").values():
+        typed_value(e["type"],e["value"],types,clocks)
 
 def check(root):
     folder = root / "contract"
