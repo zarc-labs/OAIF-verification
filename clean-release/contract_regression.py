@@ -387,6 +387,10 @@ def semantic_result(name,d,lib):
                 if key in d:
                     if key=="timing":fn(d[key])
                     else:fn(d[key],lib)
+            if "values" in d:
+                value_document({"semanticLibrary":lib,"entries":d["values"],**({"timing":d["timing"]} if "timing" in d else {})})
+            if "measurements" in d:
+                measurement_document({"semanticLibrary":lib,"timing":d["timing"],"measurements":d["measurements"]})
         return "ADMIT"
     except Refusal as e:return str(e)
 
