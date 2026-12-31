@@ -101,16 +101,26 @@ def index(rows, code):
     return result
 
 def acyclic(graph, code):
-    active=set()
-    done=set()
-    def visit(node):
-        require(node not in active, code)
-        if node in done:return
-        active.add(node)
-        for child in graph.get(node,[]):visit(child)
-        active.remove(node)
-        done.add(node)
-    for node in graph:visit(node)
+    """Traverse directed edges without dependence on Python's call-stack limit."""
+    active = set()
+    done = set()
+    for root in graph:
+        if root in done:
+            continue
+        active.add(root)
+        work = [(root, iter(graph.get(root, ())))]
+        while work:
+            node, children = work[-1]
+            child = next(children, None)
+            if child is None:
+                work.pop()
+                active.remove(node)
+                done.add(node)
+                continue
+            require(child not in active, code)
+            if child not in done:
+                active.add(child)
+                work.append((child, iter(graph.get(child, ()))))
 
 def fraction(x):
     return Fraction(int(x["numerator"]),int(x["denominator"]))
@@ -545,54 +555,62 @@ def decimal_integer(value, low, high, code="VALUE_INTEGER"):
     return n
 
 def typed_value(name,value,types,clocks):
+    """Admit a finite value using iterative traversal of the admitted type graph."""
     import re
-    if name.startswith("@"):
-        require(name[1:] in types,"VALUE_TYPE")
-        t=types[name[1:]]
-        k=t["kind"]
-        if k in {"enum","flags"}:
-            n=decimal_integer(value,0,2**t["bits"]-1,"VALUE_ENUM" if k=="enum" else "VALUE_FLAGS")
-            symbols=[int(x["value"]) for x in t["symbols"]]
-            require(n in symbols if k=="enum" else n & ~sum(symbols)==0,"VALUE_ENUM" if k=="enum" else "VALUE_FLAGS")
-        elif k=="fixed":
-            decimal_integer(value,*storage_limits(t["storage"]))
-        elif k=="record":
-            fields={f["name"]:f for f in t["fields"]}
-            require(type(value) is dict and set(value)<=set(fields) and all(f["optional"] or f["name"] in value for f in fields.values()),"VALUE_RECORD")
-            for key,v in value.items():typed_value(fields[key]["type"],v,types,clocks)
-        elif k in {"array","sequence"}:
-            require(type(value) is list and (len(value)==t["length"] if k=="array" else len(value)<=t["maxLength"]),"VALUE_LENGTH")
-            for v in value:typed_value(t["element"],v,types,clocks)
-        elif k=="optional":
-            if value is not None:typed_value(t["element"],value,types,clocks)
-        elif k=="variant":
-            alts={a["tag"]:a["type"] for a in t["alternatives"]}
-            require(type(value) is dict and set(value)=={"tag","value"} and type(value["tag"]) is str and value["tag"] in alts,"VALUE_VARIANT")
-            typed_value(alts[value["tag"]],value["value"],types,clocks)
-        elif k=="boundedText":
-            require(type(value) is str and len(value.encode("utf-8"))<=t["maxUtf8Bytes"],"VALUE_LENGTH")
-        elif k=="boundedBytes":
-            require(type(value) is list and len(value)<=t["maxBytes"] and all(type(x) is int and 0<=x<=255 for x in value),"VALUE_LENGTH")
+    work = [iter(((name, value),))]
+    while work:
+        item = next(work[-1], None)
+        if item is None:
+            work.pop()
+            continue
+        name, value = item
+        if name.startswith("@"):
+            require(name[1:] in types,"VALUE_TYPE")
+            t=types[name[1:]]
+            k=t["kind"]
+            if k in {"enum","flags"}:
+                n=decimal_integer(value,0,2**t["bits"]-1,"VALUE_ENUM" if k=="enum" else "VALUE_FLAGS")
+                symbols=[int(x["value"]) for x in t["symbols"]]
+                require(n in symbols if k=="enum" else n & ~sum(symbols)==0,"VALUE_ENUM" if k=="enum" else "VALUE_FLAGS")
+            elif k=="fixed":
+                decimal_integer(value,*storage_limits(t["storage"]))
+            elif k=="record":
+                fields={f["name"]:f for f in t["fields"]}
+                require(type(value) is dict and set(value)<=set(fields) and all(f["optional"] or f["name"] in value for f in fields.values()),"VALUE_RECORD")
+                work.append(iter([(fields[key]["type"], v) for key, v in value.items()]))
+            elif k in {"array","sequence"}:
+                require(type(value) is list and (len(value)==t["length"] if k=="array" else len(value)<=t["maxLength"]),"VALUE_LENGTH")
+                work.append(iter([(t["element"], v) for v in value]))
+            elif k=="optional":
+                if value is not None:work.append(iter(((t["element"], value),)))
+            elif k=="variant":
+                alts={a["tag"]:a["type"] for a in t["alternatives"]}
+                require(type(value) is dict and set(value)=={"tag","value"} and type(value["tag"]) is str and value["tag"] in alts,"VALUE_VARIANT")
+                work.append(iter(((alts[value["tag"]], value["value"]),)))
+            elif k=="boundedText":
+                require(type(value) is str and len(value.encode("utf-8"))<=t["maxUtf8Bytes"],"VALUE_LENGTH")
+            elif k=="boundedBytes":
+                require(type(value) is list and len(value)<=t["maxBytes"] and all(type(x) is int and 0<=x<=255 for x in value),"VALUE_LENGTH")
+            else: raise Refusal("VALUE_TYPE")
+        elif name.startswith(("int","uint")):
+            decimal_integer(value,*storage_limits(name))
+        elif name in {"float16","float32","float64"}:
+            width,exponent,fraction_bits={"float16":(4,5,10),"float32":(8,8,23),"float64":(16,11,52)}[name]
+            require(type(value) is str and re.fullmatch(r"[0-9a-f]{"+str(width)+"}",value) is not None,"VALUE_FLOAT")
+            require((int(value,16)>>fraction_bits)&((1<<exponent)-1)!=(1<<exponent)-1,"VALUE_FLOAT")
+        elif name=="bool":
+            require(type(value) is bool,"VALUE_TYPE")
+        elif name=="string":
+            require(type(value) is str,"VALUE_TYPE")
+            value.encode("utf-8")
+        elif name=="bytes":
+            require(type(value) is list and all(type(x) is int and 0<=x<=255 for x in value),"VALUE_TYPE")
+        elif name=="duration":
+            decimal_integer(value,-S64,S64-1)
+        elif name=="timestamp":
+            require(type(value) is dict and set(value)=={"clock","ticks"} and type(value["clock"]) is str and value["clock"] in clocks,"VALUE_CLOCK")
+            decimal_integer(value["ticks"],-S64,S64-1,"VALUE_CLOCK")
         else: raise Refusal("VALUE_TYPE")
-    elif name.startswith(("int","uint")):
-        decimal_integer(value,*storage_limits(name))
-    elif name in {"float16","float32","float64"}:
-        width,exponent,fraction_bits={"float16":(4,5,10),"float32":(8,8,23),"float64":(16,11,52)}[name]
-        require(type(value) is str and re.fullmatch(r"[0-9a-f]{"+str(width)+"}",value) is not None,"VALUE_FLOAT")
-        require((int(value,16)>>fraction_bits)&((1<<exponent)-1)!=(1<<exponent)-1,"VALUE_FLOAT")
-    elif name=="bool":
-        require(type(value) is bool,"VALUE_TYPE")
-    elif name=="string":
-        require(type(value) is str,"VALUE_TYPE")
-        value.encode("utf-8")
-    elif name=="bytes":
-        require(type(value) is list and all(type(x) is int and 0<=x<=255 for x in value),"VALUE_TYPE")
-    elif name=="duration":
-        decimal_integer(value,-S64,S64-1)
-    elif name=="timestamp":
-        require(type(value) is dict and set(value)=={"clock","ticks"} and type(value["clock"]) is str and value["clock"] in clocks,"VALUE_CLOCK")
-        decimal_integer(value["ticks"],-S64,S64-1,"VALUE_CLOCK")
-    else: raise Refusal("VALUE_TYPE")
 
 def value_document(d):
     lib=d["semanticLibrary"]
@@ -630,6 +648,41 @@ def measurement_document(d):
         require(cv==v*fraction(u["scale"])+fraction(u["offset"]),"MEAS_CANONICAL_VALUE")
         require(u2==u1*fraction(u["scale"]),"MEAS_CANONICAL_UNCERTAINTY")
 
+def boundary_checks(validator):
+    """Probe the structurally allowed maximum-size graph and value traversal."""
+    n = 4096
+    frames = [{"id": f"frame{i}", "description": "Synthetic chain", "axes": ["x"],
+               **({"parent": f"frame{i+1}"} if i < n-1 else {})} for i in range(n)]
+    types = [{"id": f"type{i}", "kind": "optional",
+              "element": f"@type{i+1}" if i < n-1 else "bool"} for i in range(n)]
+    doc = {"format": "oaif.semantic-library/1", "library": "org.example.boundary",
+           "version": "1.0.0", "units": [], "quantities": [], "frames": frames, "types": types}
+    validator.validate(doc)
+    library(doc)
+    table = {t["id"]: t for t in types}
+    typed_value("@type0", True, table, {})
+    typed_value("@type0", None, table, {})
+    def expect_refusal(fn, code):
+        try:
+            fn()
+        except Refusal as exc:
+            if str(exc) != code:
+                raise AssertionError(f"Expected {code}, received {exc}") from exc
+        else:
+            raise AssertionError(f"Expected {code}, but admitted")
+    expect_refusal(lambda: typed_value("@type0", "true", table, {}), "VALUE_TYPE")
+    frames[-1]["parent"] = "frame0"
+    expect_refusal(lambda: library(doc), "SEM_FRAME_CYCLE")
+    del frames[-1]["parent"]
+    types[-1]["element"] = "@type0"
+    expect_refusal(lambda: library(doc), "SEM_TYPE_CYCLE")
+    types[-1]["element"] = "bool"
+    return {"graphSize": n, "validFrameAndTypeChains": "ADMIT",
+            "deepOptionalValue": "ADMIT", "nullOptionalValue": "ADMIT",
+            "invalidDeepValue": "VALUE_TYPE", "frameCycle": "SEM_FRAME_CYCLE",
+            "typeCycle": "SEM_TYPE_CYCLE"}
+
+
 def check(root):
     folder = root / "contract"
     manifest = read(root / "release.json")
@@ -648,6 +701,7 @@ def check(root):
         Draft202012Validator.check_schema(schema)
     registry = Registry().with_resources((s["$id"], Resource.from_contents(s)) for s in docs.values())
     validators = {name: Draft202012Validator(schema, registry=registry) for name, schema in docs.items()}
+    boundary = boundary_checks(validators["semantic-library"])
     statuses = []
     semantics = []
     lib = read(folder / 'semantic-library.example.json')
@@ -716,6 +770,7 @@ def check(root):
     actual_observed=tuple(sum(e==a for _,e,a in rows) for rows in (statuses,semantics,value_status,enc_status))
     if declared_observed!=actual_observed:raise AssertionError("Manifest observed counts disagree with execution")
     report["positiveAndRefusalRules"]=len(traced_rules)
+    report["boundaryChecks"] = boundary
     print(json.dumps(report, indent=2))
     return int(bool(failures))
 
