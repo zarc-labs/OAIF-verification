@@ -18,6 +18,7 @@ CORPORA = {
     "representations": "representations",
     "module-set": "module-set",
     "module-set.extended": "module-set",
+    "module-set.domain": "module-set",
     "engineering-package": "engineering-package",
     "value-document": "value-document",
     "measurement-document": "measurement-document",
@@ -163,6 +164,8 @@ def library(d):
     for q in quantities.values():
         require(q["unit"] in units,"SEM_UNRESOLVED_UNIT")
         require(q["dimension"]==units[q["unit"]]["dimension"],"SEM_QUANTITY_DIMENSION")
+        u=units[q["unit"]]
+        require(fraction(u["scale"])==1 and fraction(u["offset"])==0,"SEM_CANONICAL_UNIT")
     for f in frames.values():
         require(len(f["axes"])==len(set(f["axes"])),"SEM_DUPLICATE_AXIS")
         if "parent" in f:require(f["parent"] in frames,"SEM_UNRESOLVED_FRAME")
@@ -501,6 +504,10 @@ def semantic_result(name,d,lib):
                 value_document({"semanticLibrary":lib,"entries":d["values"],**({"timing":d["timing"]} if "timing" in d else {})})
             if "measurements" in d:
                 measurement_document({"semanticLibrary":lib,"timing":d["timing"],"measurements":d["measurements"]})
+            if "domainCatalog" in d:
+                catalog=d["domainCatalog"];domain_catalog(catalog)
+                match=[item["document"] for item in catalog["libraries"] if (item["document"]["library"],item["document"]["version"])==(lib["library"],lib["version"])]
+                require(len(match)==1 and match[0]==lib and canonical_document(match[0])==canonical_document(lib),"MODULE_CATALOG_LIBRARY")
         return "ADMIT"
     except Refusal as e:return str(e)
 
@@ -752,8 +759,6 @@ def measurement_document(d):
         require(q["dimension"]==u["dimension"],"MEAS_DIMENSION")
         require(m["referenceFrame"] is None or m["referenceFrame"] in frames,"MEAS_FRAME")
         require(m["observation"] in observations,"MEAS_OBSERVATION")
-        cu=units[q["unit"]]
-        require(fraction(cu["scale"])==1 and fraction(cu["offset"])==0,"MEAS_CANONICAL_UNIT")
         if m["quality"]=="unavailable":continue
         v,cv=checked(m["value"]),checked(m["canonicalValue"])
         u1,u2=checked(m["absoluteUncertainty"],True),checked(m["canonicalUncertainty"],True)
@@ -775,7 +780,7 @@ def domain_catalog(d):
         entries=tables[r["library"]][table]
         require(r["member"] in entries,"DOMAIN_REFERENCE")
         return entries[r["member"]]
-    all_tables={key:index(d[key],"DOMAIN_DUPLICATE") for key in ("records","transforms","nodes","connections","joints","resources","allocations","models","mappings")}
+    all_tables={key:index(d[key],"DOMAIN_DUPLICATE") for key in ("records","transforms","nodes","connections","joints","resources","allocations","models","mappings","transformTrials","exchangeTrials")}
     for row in all_tables["records"].values():
         fields=index(row["fields"],"DOMAIN_RECORD")
         require(set(row["value"])==set(fields),"DOMAIN_RECORD")
@@ -815,6 +820,35 @@ def domain_catalog(d):
         member(row["input"],3);member(row["output"],3)
         require(row["state"]!="evaluated" or "evidence" in row,"DOMAIN_MODEL")
     for row in all_tables["mappings"].values():member(row["source"],3)
+    for trial in all_tables["transformTrials"].values():
+        require(trial["transform"] in all_tables["transforms"],"DOMAIN_TRANSFORM_TRIAL")
+        t=all_tables["transforms"][trial["transform"]];n=len(t["axisMap"])
+        require(len(trial["input"])==len(trial["output"])==n,"DOMAIN_TRANSFORM_TRIAL")
+        src=[ratio(x,signed=True) for x in trial["input"]]
+        dst=[ratio(x,signed=True) for x in trial["output"]]
+        required=[(1 if axis>0 else -1)*src[abs(axis)-1]+fraction(offset) for axis,offset in zip(t["axisMap"],t["translation"])]
+        require(dst==required,"DOMAIN_TRANSFORM_RESULT")
+    for trial in all_tables["exchangeTrials"].values():
+        sr,tr=trial["sourceType"],trial["targetType"]
+        source,target=member(sr,3),member(tr,3)
+        require(source["kind"]==target["kind"]=="record","DOMAIN_EXCHANGE_TYPE")
+        sf={f["name"]:f for f in source["fields"]};tf={f["name"]:f for f in target["fields"]}
+        pairs=trial["fields"]
+        require(len(pairs)==len(sf)==len(tf) and {p["source"] for p in pairs}==set(sf) and {p["target"] for p in pairs}==set(tf),"DOMAIN_EXCHANGE_FIELDS")
+        same_library=sr["library"]==tr["library"]
+        for pair in pairs:
+            a,b=sf[pair["source"]],tf[pair["target"]]
+            require(a["type"]==b["type"] and a["optional"]==b["optional"],"DOMAIN_EXCHANGE_TYPE")
+            require(not a["type"].startswith("@") or same_library,"DOMAIN_EXCHANGE_TYPE")
+            for key in ("quantity","unit","frame"):
+                require((key in a)==(key in b),"DOMAIN_EXCHANGE_TYPE")
+                if key in a:require(same_library and a[key]==b[key],"DOMAIN_EXCHANGE_TYPE")
+        sv,tv=trial["source"],trial["target"]
+        typed_value("@"+sr["member"],sv,tables[sr["library"]][3],{})
+        typed_value("@"+tr["member"],tv,tables[tr["library"]][3],{})
+        for pair in pairs:
+            a,b=pair["source"],pair["target"]
+            require((a in sv)==(b in tv) and (a not in sv or sv[a]==tv[b]),"DOMAIN_EXCHANGE_VALUE")
 
 def boundary_checks(validator):
     """Probe the structurally allowed maximum-size graph and value traversal."""
@@ -854,9 +888,13 @@ def boundary_checks(validator):
 def check(root):
     folder = root / "contract"
     manifest = read(root / "release.json")
-    version = (root / manifest["versionSource"]).read_text(encoding="utf-8").strip()
-    if not version or manifest["versionSource"] != "VERSION":
+    import re
+    if manifest["versionSource"] != "VERSION":
         raise AssertionError("Invalid release identity source")
+    version_text=(root / "VERSION").read_text(encoding="utf-8")
+    if re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\n",version_text) is None:
+        raise AssertionError("Noncanonical product release identity")
+    version=version_text[:-1]
     actual = {p.relative_to(root).as_posix() for p in root.rglob("*")
               if p.is_file() and ".git" not in p.relative_to(root).parts}
     if actual != set(manifest["artifacts"]):
@@ -864,11 +902,55 @@ def check(root):
     for path in actual - {"VERSION"}:
         if version in (root / path).read_text(encoding="utf-8"):
             raise AssertionError(f"Duplicate product release identity in {path}")
+    expected_roles={"normative","informative","conformance","traceability","repository-control","release-identity","legal"}
+    for path,role in manifest["artifacts"].items():
+        if role not in expected_roles:raise AssertionError("Unknown inventory role: "+path)
+        if path.startswith("contract/"):
+            expected_role=("traceability" if path=="contract/trace.json" else
+                           "conformance" if path.endswith((".cases.json",".values.json")) else
+                           "informative" if path.endswith(".example.json") else
+                           "normative" if path.endswith((".md",".schema.json")) else None)
+            if role!=expected_role:raise AssertionError("Contract inventory classification mismatch: "+path)
+        elif role in {"normative","informative","conformance","traceability"}:
+            raise AssertionError("Contract artifact outside contract directory: "+path)
+    if manifest["artifacts"].get("VERSION")!="release-identity" or sum(role=="release-identity" for role in manifest["artifacts"].values())!=1:
+        raise AssertionError("Product version inventory role must be unique")
     docs = {name: read(folder / (name + ".schema.json")) for name in set(CORPORA.values())}
     for schema in docs.values():
         Draft202012Validator.check_schema(schema)
+    schema_ids={schema["$id"]:schema for schema in docs.values()}
+    if len(schema_ids)!=len(docs):raise AssertionError("Duplicate schema identities")
+    def references(node, root_schema):
+        if isinstance(node, dict):
+            if "$ref" in node:
+                reference=node["$ref"]; base,_,pointer=reference.partition("#")
+                if base and base not in schema_ids:raise AssertionError("Unresolved distribution schema: "+reference)
+                target=schema_ids[base] if base else root_schema
+                if pointer:
+                    if not pointer.startswith("/"):raise AssertionError("Unsupported schema fragment: "+reference)
+                    for token in pointer[1:].split("/"):
+                        token=token.replace("~1","/").replace("~0","~")
+                        target=target[int(token)] if isinstance(target,list) else target[token]
+                if not isinstance(target,(dict,bool)):raise AssertionError("Invalid schema reference target: "+reference)
+            for value in node.values():references(value,root_schema)
+        elif isinstance(node,list):
+            for value in node:references(value,root_schema)
+    for schema in docs.values():references(schema,schema)
     registry = Registry().with_resources((s["$id"], Resource.from_contents(s)) for s in docs.values())
     validators = {name: Draft202012Validator(schema, registry=registry) for name, schema in docs.items()}
+    example_identities={}
+    def check_example_identity(value):
+        if isinstance(value, dict):
+            if value.get("format") in {"oaif.semantic-library/1","oaif.module-set/1"}:
+                key=(value["format"],value.get("library",value.get("id")),value["version"])
+                digest=canonical_document(value)
+                if key in example_identities and example_identities[key]!=digest:
+                    raise AssertionError("Conflicting example identity: "+str(key))
+                example_identities[key]=digest
+            for item in value.values():check_example_identity(item)
+        elif isinstance(value,list):
+            for item in value:check_example_identity(item)
+    for path in folder.glob("*.example.json"):check_example_identity(read(path))
     boundary = boundary_checks(validators["semantic-library"])
     statuses = []
     semantics = []
@@ -911,6 +993,8 @@ def check(root):
         return not isinstance(outcome,str) or outcome in {"ADMIT","PARSE_ADMIT"}
     for row in trace:
         outcomes=[expected_cases[x] for x in row["cases"]]
+        expected_codes=sorted({x for x in outcomes if isinstance(x,str) and x not in {"ADMIT","PARSE_ADMIT"} and re.fullmatch(r"(SCHEMA|[A-Z]+(?:_[A-Z0-9]+)+)",x)})
+        if row.get("codes")!=expected_codes:raise AssertionError("Trace refusal-code mismatch: "+row["rule"])
         if not any(positive(x) for x in outcomes) or all(positive(x) for x in outcomes):
             raise AssertionError("Missing accepting/refusing vector for "+row["rule"])
     for row in trace:
@@ -931,6 +1015,8 @@ def check(root):
               "portableDeclarationMatches":sum(e==a for _,e,a in semantics), "portableDeclarationCases":len(semantics), "valueMatches":sum(e==a for _,e,a in value_status), "valueCases":len(value_status), "semanticConformance": "PORTABLE CORPUS ONLY", "independentImplementation": "NOT EVALUATED",
               "consumerAcceptance": "NOT EVALUATED", "releaseAuthorization": "NOT EVALUATED"}
     expected=manifest["evidence"]
+    corpus_counts={path:len(read(root/path)) for path in manifest["artifacts"] if path.endswith((".cases.json",".values.json"))}
+    if expected.get("corpusCounts")!=corpus_counts:raise AssertionError("Manifest per-corpus counts disagree with source")
     declared_shape=(expected["structuralRegression"]["expected"],expected["semanticRegression"]["declarationCases"],expected["semanticRegression"]["valueCases"],expected["encodingRegression"]["expected"],expected["traceability"]["cases"],expected["traceability"]["rules"],expected["traceability"]["positiveAndRefusalRules"])
     actual_shape=(len(statuses),len(semantics),len(value_status),len(enc_status),len(all_ids),len(trace),len(traced_rules))
     if declared_shape!=actual_shape:raise AssertionError("Manifest declaration counts disagree with corpus")
@@ -938,6 +1024,11 @@ def check(root):
     actual_observed=tuple(sum(e==a for _,e,a in rows) for rows in (statuses,semantics,value_status,enc_status))
     if any(declared is not None and declared!=actual for declared,actual in zip(declared_observed,actual_observed)):raise AssertionError("Manifest observed counts disagree with execution")
     report["positiveAndRefusalRules"]=len(traced_rules)
+    report["singleProductVersionSource"]="VERSION"
+    report["repositoryInventory"]="MATCHED"
+    report["schemaReferenceClosure"]="MATCHED"
+    report["exampleIdentities"]="MATCHED"
+    report["corpusCounts"]=corpus_counts
     report["boundaryChecks"] = boundary
     print(json.dumps(report, indent=2))
     return int(bool(failures))
