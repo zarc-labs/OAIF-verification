@@ -1,0 +1,519 @@
+{
+  "authority": "Internal engineering reference verification performed by the verifier's own maintained code. NOT an independent implementation, NOT third-party interoperability proof, NOT hardware, runtime or production qualification, NOT a publication authorisation.",
+  "campaign": "genesis-2026-12-30",
+  "counts": {
+    "declared": 16,
+    "executed": 13,
+    "matched": 13,
+    "measured": 1,
+    "mismatch": 0,
+    "not_run": 2
+  },
+  "environment": {
+    "ci": false,
+    "filesystem_encoding": "utf-8",
+    "forced": {
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "PYTHONIOENCODING": "utf-8",
+      "PYTHONUTF8": "1"
+    },
+    "github_run": "not-in-github-actions",
+    "host": "Anna",
+    "machine": "AMD64",
+    "node": "v26.13.0",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.14.10",
+    "system": "Windows"
+  },
+  "exit_code": 0,
+  "generated_utc": "2026-12-30T23:15:17Z",
+  "identities": {
+    "historical_source_lock": {
+      "ci_pin": "source-lock.json origin_revision, resolved at run time by the origin step and checked out with ref:",
+      "commit_subject": "Freeze exact candidate after publication-closure correction",
+      "kind": "commit-not-a-tag",
+      "note": "stage.py verifies HEAD, HEAD^{tree}, cleanliness, per-file blob equality and per-file byte equality, so the identity is exact rather than implied.",
+      "pinned_by_any_ci_leg": true,
+      "revision": "375c31866d393bcd2ff56307db25efa4daa2400f",
+      "role": "The locked predecessor whose transferred bytes overlay/ preserves. Neither a tag nor main; a frozen candidate commit.",
+      "tree": "612691cceafb7bdd082a5517d547e49a7d72220a",
+      "vector_count": 48
+    },
+    "oaif_4_0_0_tag": {
+      "ci_pin": ".github/workflows/reference-verification.yml CANDIDATE",
+      "kind": "tag",
+      "pinned_by_any_ci_leg": true,
+      "revision": "453a17322da7322cc7f901c53063d5ce701bf020",
+      "role": "Predecessor representation peer identity: the candidate job's dialect-4 CLI peer.",
+      "version_file": "4.0.0"
+    },
+    "oaif_5_0_0_tag": {
+      "ci_pin": ".github/workflows/reference-verification.yml SPEC_REVISION",
+      "kind": "tag",
+      "pinned_by_any_ci_leg": true,
+      "revision": "f449a24253748631d7f4e4328a13a9897238bc16",
+      "role": "Predecessor regression identity: the edition-five checker overlay and the retained release-evidence directory name.",
+      "version_file": "5.0.0"
+    },
+    "oaif_6_0_0_format": {
+      "edition6_cases_json_at_v6_0_0": 218,
+      "kind": "format-identifier",
+      "note": "edition6/check.py asserts the format identifier only; it never asserts a release version. Conflating the two would let a 6.0.0 result be read as a 6.0.1 result. Measured: cases.json holds 218 vectors at tag v6.0.0 and 219 at tag v6.0.1.",
+      "role": "The wire/semantic format identifier carried in every bundle. It is not a release version: release 6.0.1 still declares format oaif/6.0.0.",
+      "tag_v6_0_0": "b78f386513d1b143edf129ffbe020ed0db838687",
+      "value": "oaif/6.0.0"
+    },
+    "oaif_6_0_1_release": {
+      "conformance_corpus_vectors": 35,
+      "conformance_manifest_counts": {
+        "accept": 22,
+        "refuse": 13,
+        "total": 35
+      },
+      "edition6_cases_json": 219,
+      "format": "oaif/6.0.0",
+      "kind": "tag",
+      "note": "No leg of .github/workflows/reference-verification.yml checks this tag out. The edition-six jobs check out refs/heads/main or read release.json, so the current CI evidence qualifies a moving branch tip, not the release.",
+      "pinned_by_any_ci_leg": false,
+      "revision": "1114e5a2ac7ad6d445b9a4d613cb460302673de8",
+      "role": "The released OAIF 6.0.1 specification. This is the identity a conformance claim must name.",
+      "tree": "3c70f235a3617d806c984a02a33bc3e7785580a7",
+      "version_file": "6.0.1"
+    },
+    "oaif_main_tip": {
+      "conformance_corpus_vectors": 37,
+      "conformance_manifest_counts": {
+        "accept": 23,
+        "refuse": 14,
+        "total": 37
+      },
+      "drift_measured": "33 commits ahead of tag v6.0.1, 0 behind (git rev-list --left-right --count origin/main...v6.0.1)",
+      "edition6_cases_json": 219,
+      "kind": "branch",
+      "note": "A moving ref. Measuring at main is a main-integration result; it does not qualify the 6.0.1 release tree, and the corpus differs from the release by two canonicalisation vectors.",
+      "pinned_by_any_ci_leg": false,
+      "ref": "refs/heads/main",
+      "revision": "1a04f4a1c65047a312e090398404244fdf13baf9",
+      "role": "What the edition-six-main CI job actually verifies today.",
+      "version_file": "6.0.1"
+    },
+    "verifier_pin_in_specification": {
+      "declared_in": "OAIF edition6/release.json dependencies.verifier",
+      "kind": "cross-repository-pin",
+      "note": "The edition-six-main job records whether this pin equals the revision GitHub actually checked out; the answer is measured at run time and never assumed.",
+      "reachable_from_this_repository": true,
+      "revision": "e46f7f6dbc4040c0819d9e005172fd458fe095f4",
+      "role": "The verifier revision the 6.0.1 release record names for its own candidate review."
+    }
+  },
+  "inventory": {
+    "conformance_corpus_manifest_counts": {
+      "accept": 22,
+      "refuse": 13,
+      "total": 35
+    },
+    "conformance_corpus_vectors_loaded": 0,
+    "conformance_corpus_vectors_published": 35,
+    "edition6_cases_json_loaded": true,
+    "edition6_cases_json_published": 219,
+    "loaded_file_names": [
+      "bundle.schema.json",
+      "cases.json",
+      "example-leaves.json",
+      "links.json",
+      "mappings.json",
+      "perception.json",
+      "profile-cases.json",
+      "profile.json",
+      "profile.schema.json",
+      "sessions.json",
+      "speed.json",
+      "typed.json",
+      "vehicle.json",
+      "work.json"
+    ],
+    "profile_cases_json_loaded": true,
+    "profile_cases_json_published": 75,
+    "reproduce": "python -B run_verification.py --worker load-inventory --spec C:/workspace/tmp/gen-spec-601",
+    "result_cases_json_loaded": false,
+    "result_cases_json_published": 8,
+    "specification_files_loaded": 14,
+    "unexercised_published_corpus_vectors": 35
+  },
+  "legs": [
+    {
+      "applicability": "always: re-digests every overlay byte and every native profile record",
+      "command": [
+        "C:\\Python314\\python.exe",
+        "-B",
+        "stage.py"
+      ],
+      "exit_code": 0,
+      "expectation": "exit 0, SOURCE_LOCK_VERIFIED, 48 transferred files, 50 native profiles",
+      "measured": {
+        "files": 48,
+        "native_profiles": 50,
+        "origin_revision": "375c31866d393bcd2ff56307db25efa4daa2400f",
+        "stage_status": "SOURCE_LOCK_VERIFIED"
+      },
+      "name": "source_lock_manifest",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "HISTORICAL_LOCK"
+    },
+    {
+      "applicability": "only with --predecessor at an OAIF checkout of the locked revision",
+      "command": [
+        "C:\\Python314\\python.exe",
+        "-B",
+        "stage.py",
+        "--source",
+        "C:\\workspace\\tmp\\gen-spec-375c"
+      ],
+      "exit_code": 0,
+      "expectation": "exit 0 with upstream_checkout_checked true against the exact locked tree",
+      "measured": {
+        "files": 48,
+        "native_profiles": 50,
+        "origin_revision": "375c31866d393bcd2ff56307db25efa4daa2400f",
+        "stage_status": "SOURCE_LOCK_VERIFIED"
+      },
+      "name": "source_lock_transfer",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "HISTORICAL_LOCK"
+    },
+    {
+      "applicability": "requires --spec at an OAIF checkout carrying edition6/cases.json",
+      "command": [
+        "C:\\Python314\\python.exe",
+        "-B",
+        "edition6/check.py",
+        "test",
+        "C:\\workspace\\tmp\\gen-spec-601\\edition6",
+        "C:\\workspace\\tmp\\rr1\\vectors.json"
+      ],
+      "exit_code": 0,
+      "expectation": "exit 0; reported count equals the published cases.json count; every observation row's observed value equals its expected value",
+      "measured": {
+        "observation_rows": 219,
+        "observation_rows_matching": 219,
+        "vectors_published_in_cases_json": 219,
+        "vectors_reported": 219
+      },
+      "name": "edition6_semantic_vectors",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "CURRENT_SPEC"
+    },
+    {
+      "applicability": "requires --spec carrying edition6/profile-cases.json",
+      "command": [
+        "C:\\Python314\\python.exe",
+        "-B",
+        "edition6/integrated.py",
+        "C:\\workspace\\tmp\\gen-spec-601\\edition6"
+      ],
+      "exit_code": 0,
+      "expectation": "exit 0; admission-rule count equals the published profile-cases.json count",
+      "measured": {
+        "admission_rules": 75,
+        "profile_vectors_published": 75
+      },
+      "name": "edition6_integrated_profile",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "CURRENT_SPEC"
+    },
+    {
+      "applicability": "always; synthetic decision records only, names no reviewer",
+      "command": [
+        "C:\\Python314\\python.exe",
+        "-B",
+        "edition6/review.py",
+        "test"
+      ],
+      "exit_code": 0,
+      "expectation": "exit 0 and the synthetic control run reports its thirteen refusals",
+      "measured": {
+        "decision_controls_line": "Synthetic decision consistency test and thirteen refusals passed"
+      },
+      "name": "edition6_synthetic_decision_controls",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "CURRENT_SPEC"
+    },
+    {
+      "applicability": "requires --spec carrying edition6/genesis-zonal.json",
+      "command": [
+        "C:\\Python314\\python.exe",
+        "-B",
+        "edition6/check.py",
+        "validate",
+        "C:\\workspace\\tmp\\gen-spec-601\\edition6",
+        "C:\\workspace\\tmp\\gen-spec-601\\edition6\\genesis-zonal.json"
+      ],
+      "exit_code": 0,
+      "expectation": "exit 0 and exactly one sha256:<64hex> content digest",
+      "measured": {
+        "content_digest": "sha256:fb85bfa38c8f057d6b95a34e4d83c5c5fce51e6b0a73412a3dd1698e45f298b6"
+      },
+      "name": "edition6_validate_genesis_zonal",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "CURRENT_SPEC"
+    },
+    {
+      "applicability": "requires --spec carrying edition6/migrated-temperature.json",
+      "command": [
+        "C:\\Python314\\python.exe",
+        "-B",
+        "edition6/check.py",
+        "validate",
+        "C:\\workspace\\tmp\\gen-spec-601\\edition6",
+        "C:\\workspace\\tmp\\gen-spec-601\\edition6\\migrated-temperature.json"
+      ],
+      "exit_code": 0,
+      "expectation": "exit 0 and exactly one sha256:<64hex> content digest",
+      "measured": {
+        "content_digest": "sha256:1043b4def2a5c2cbb787b84e19633251982f0c025b4e42cfb269347f5a3e910e"
+      },
+      "name": "edition6_validate_migrated_temperature",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "CURRENT_SPEC"
+    },
+    {
+      "applicability": "computed inline from the same bytes the validate legs digested",
+      "command": "inline: edition6/check.py digest(contract) for both declarations",
+      "exit_code": null,
+      "expectation": "the two declarations carry two distinct contract ids and two distinct canonical contracts",
+      "measured": {
+        "contract_ids": [
+          "org.example.cabin_temperature",
+          "org.example.genesis.zonal"
+        ],
+        "distinct_contract_digests": 2
+      },
+      "name": "edition6_distinct_contract_assertion",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "CURRENT_SPEC"
+    },
+    {
+      "applicability": "only if a Node.js launcher is present",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.EXE",
+        "edition6/test_consumer.mjs"
+      ],
+      "exit_code": 0,
+      "expectation": "exit 0; reports 1 accepted frame, 7 exact round trips and 16 refusals",
+      "measured": {
+        "consumer_line": "1 accepted frame, 7 exact round trips and 16 refusals passed. Bench wire representation only; not a uProtocol or vehicle conformance result."
+      },
+      "name": "bench_consumer_framing",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "CURRENT_SPEC"
+    },
+    {
+      "applicability": "always; proves the transfer-lock guards fail closed on tampered inputs",
+      "command": [
+        "C:\\Python314\\python.exe",
+        "-B",
+        "edition6/test_stage.py"
+      ],
+      "exit_code": 0,
+      "expectation": "bare OK and at least 17 guard tests",
+      "measured": {
+        "guard_tests": 17,
+        "reported_ok": true
+      },
+      "name": "stage_guard_selftest",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "HISTORICAL_LOCK"
+    },
+    {
+      "applicability": "measurement of coverage, not a pass/fail gate",
+      "command": "python -B run_verification.py --worker load-inventory --spec C:/workspace/tmp/gen-spec-601",
+      "exit_code": 0,
+      "expectation": "records the published-versus-loaded delta at the checked specification revision instead of asserting it in prose",
+      "measured": {
+        "conformance_corpus_manifest_counts": {
+          "accept": 22,
+          "refuse": 13,
+          "total": 35
+        },
+        "conformance_corpus_vectors_loaded": 0,
+        "conformance_corpus_vectors_published": 35,
+        "edition6_cases_json_loaded": true,
+        "edition6_cases_json_published": 219,
+        "loaded_file_names": [
+          "bundle.schema.json",
+          "cases.json",
+          "example-leaves.json",
+          "links.json",
+          "mappings.json",
+          "perception.json",
+          "profile-cases.json",
+          "profile.json",
+          "profile.schema.json",
+          "sessions.json",
+          "speed.json",
+          "typed.json",
+          "vehicle.json",
+          "work.json"
+        ],
+        "profile_cases_json_loaded": true,
+        "profile_cases_json_published": 75,
+        "reproduce": "python -B run_verification.py --worker load-inventory --spec C:/workspace/tmp/gen-spec-601",
+        "result_cases_json_loaded": false,
+        "result_cases_json_published": 8,
+        "specification_files_loaded": 14,
+        "unexercised_published_corpus_vectors": 35
+      },
+      "name": "conformance_vector_inventory",
+      "reason": "",
+      "status": "MEASURED",
+      "tier": "CURRENT_SPEC"
+    },
+    {
+      "applicability": "always; synthetic fixtures written at test runtime, reads no release-approval evidence",
+      "command": [
+        "C:\\Python314\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_decision_verifier.py"
+      ],
+      "exit_code": 0,
+      "expectation": "bare OK and at least 25 tests",
+      "measured": {
+        "decision_verifier_tests": 25,
+        "reported_ok": true
+      },
+      "name": "edition5_decision_verifier_selftest",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "PREDECESSOR_REGRESSION"
+    },
+    {
+      "applicability": "always: executes check_decisions (edition5/release_checks.py:116) against the release-approval evidence retained in this repository",
+      "command": [
+        "C:\\Python314\\python.exe",
+        "-B",
+        "edition5/decision_gate.py",
+        "--evidence",
+        "C:\\workspace\\tmp\\genesis-lane-L4\\release-evidence\\5.0.0\\f449a24253748631d7f4e4328a13a9897238bc16",
+        "--revision",
+        "f449a24253748631d7f4e4328a13a9897238bc16",
+        "--expect",
+        "refuse",
+        "--out",
+        "C:\\workspace\\tmp\\rr1\\decision-check.json",
+        "--campaign",
+        "genesis-2026-12-30",
+        "--manual-owners",
+        "C:\\workspace\\tmp\\gen-spec-500\\governance\\requirements-traceability.json"
+      ],
+      "exit_code": 0,
+      "expectation": "exit 0 with the gate REFUSED fail-closed, decision-check.json collected, and publication_authorized_by_automation false",
+      "measured": {
+        "decision_records_present": false,
+        "gate_refusal": "FileNotFoundError:[Errno 2] No such file or directory: 'C:\\\\workspace\\\\tmp\\\\genesis-lane-L4\\\\release-evidence\\\\5.0.0\\\\f449a24253748631d7f4e4328a13a9897238bc16\\\\decisions.json'",
+        "gate_verdict": "REFUSED",
+        "publication_authorized_by_automation": false
+      },
+      "name": "release_approval_gate_executed",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "PREDECESSOR_REGRESSION"
+    },
+    {
+      "applicability": "requires the pinned 5.0.0 specification tree and PyYAML/jsonschema",
+      "command": "python -B -m unittest discover -s tests (edition5 overlay on the 5.0.0 tree)",
+      "exit_code": 0,
+      "expectation": "bare OK and at least 249 discovered tests (the same floor the workflow enforces)",
+      "measured": {
+        "reported_ok": true,
+        "tests_discovered": 288
+      },
+      "name": "edition5_full_regression_overlay",
+      "reason": "",
+      "status": "MATCHED",
+      "tier": "PREDECESSOR_REGRESSION"
+    },
+    {
+      "applicability": "only with --spec4 at the pinned OAIF 4.0.0 tree",
+      "command": "only with --spec4 at the pinned OAIF 4.0.0 tree",
+      "exit_code": null,
+      "expectation": "exit 0 with the campaign's declaration and finite-case inventory complete",
+      "measured": {},
+      "name": "oaif4_representation_peer",
+      "reason": "--spec4 not supplied: the OAIF-4 representation peer was not run here",
+      "status": "NOT_RUN",
+      "tier": "PREDECESSOR_REGRESSION"
+    },
+    {
+      "applicability": "only inside the provisioned pinned native environment (overlay/.github/actions/native-verification) on the locked predecessor tree",
+      "command": "unittest discover -s tests -p 'test_native*.py' plus test_dds_semantics and test_wire_interop on the staged predecessor tree",
+      "exit_code": null,
+      "expectation": "no expectation is set for an environment that is not present",
+      "measured": {
+        "absent_inputs_on_this_host": [
+          "scapy==2.8.0",
+          "msgspec",
+          "up-protocol",
+          "OpenMPI (mpirun)",
+          "CUDA headers",
+          "ROCm headers"
+        ],
+        "native_test_modules_tracked": 21,
+        "peer_sources_tracked": 6
+      },
+      "name": "overlay_native_and_peer_suites",
+      "reason": "the pinned native environment is not installed here; NOT_RUN is a gap, not a pass, and says nothing about whether the corresponding CI leg succeeded",
+      "status": "NOT_RUN",
+      "tier": "HISTORICAL_LOCK"
+    }
+  ],
+  "limitations": [
+    "The reference verifier is maintained by the same estate it checks. Passing its vectors shows this implementation agrees with its own reading of the specification; it is not independent interoperability evidence and it involves no second, unaffiliated implementation.",
+    "overlay/tests/test_native_*.py exercise host bindings compiled against pinned third-party headers on one runner image. A native binding or a local loopback is not device behaviour: no ECU, no accelerator, no hypervisor and no vendor SDK was involved.",
+    "The 50 native reference profiles are recorded as EXECUTABLE_SLICE / NOT_ASSESSED_BY_REFERENCE_TOOL in source-lock.json. That limitation is part of the lock and stage.py refuses a rewritten value.",
+    "Accelerator legs (CUDA, ROCm) require vendor runtimes and GPUs; the MPI, HDF5, DDS, SOME/IP, Matter-TLV, OSI, OpenSCENARIO and TSN slices require their pinned libraries and, for some, a Linux-only toolchain. They are NOT_RUN on a host without them.",
+    "edition5/review.py in final mode needs the CI-only environment GITHUB_SHA, GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT plus a real evidence directory holding decisions.json and the WPnn.md records; this repository retains none, so the release-approval gate is expected to refuse.",
+    "OAIF-verification publishes no GitHub Releases and carries no tags; its version identity is its commit graph plus the pins other repositories declare for it.",
+    "No hosted CI result is claimed by this document. Every number comes from a local run whose exact commands are recorded in the report."
+  ],
+  "not_established": [
+    "independent_interoperability",
+    "second_independent_implementation",
+    "hardware_or_ecu_behaviour",
+    "runtime_qualification",
+    "production_readiness",
+    "publication_authorisation",
+    "accessibility_or_performance_measurement"
+  ],
+  "overall_status": "APPLICABLE_LEG_RUNS_MATCHED_WITH_UNEXECUTED_GAPS",
+  "revisions": {
+    "specification": "1114e5a2ac7ad6d445b9a4d613cb460302673de8",
+    "specification_declared_release": "6.0.1",
+    "specification_exact_tag": "v6.0.1",
+    "specification_format": "oaif/6.0.0",
+    "specification_tree": "3c70f235a3617d806c984a02a33bc3e7785580a7",
+    "specification_version": "6.0.1",
+    "verifier": "f6ae2ba1e2ebb77fa013acf80523f9e89c54c595",
+    "verifier_branch": "genesis/verifier-2026-12-30",
+    "verifier_pin_in_specification": "e46f7f6dbc4040c0819d9e005172fd458fe095f4",
+    "verifier_pin_matches_tested_revision": false,
+    "verifier_tree": "08f1abf8ba353c7a8c090cc7b25a7afd1cb58bf4",
+    "verifier_worktree_clean": true
+  },
+  "schema": "zarc.oaif-verification.run-report/1"
+}
