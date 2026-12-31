@@ -243,6 +243,33 @@ class Runner:
                  "exit 0; admission-rule count equals the published profile-cases.json count",
                  check=profile)
 
+        # The result and canonicalisation legs are distinct from semantic bundle conformance.
+        # Require a non-empty, exact, unique observation inventory for both.
+        def observations(path, expected_count):
+            def check(text, measured):
+                rows = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+                matched = sum(row["expected"] == row["observed"] for row in rows)
+                measured.update(published=expected_count, observations=len(rows), matched=matched)
+                return [] if expected_count and len(rows) == expected_count == matched == len(
+                    {row["id"] for row in rows}) else ["incomplete or nonmatching observation inventory"]
+            return check
+
+        result_dir = self.out_dir / "result-structure"
+        self.add("edition6_result_vectors", "CURRENT_SPEC",
+                 [sys.executable, "-B", "edition6/results.py", "--vectors", ed, result_dir,
+                  git(spec, "rev-parse", "HEAD"), git(ROOT, "rev-parse", "HEAD"),
+                  os.environ.get("GITHUB_RUN_ID", "local-reference-vector-run")],
+                 "requires published result-cases.json",
+                 "positive L1 result and every distinct published refusal matched",
+                 check=observations(result_dir / "result-vectors.json", published["result-cases.json"]))
+
+        corpus_out = self.out_dir / "canonicalization-vectors.json"
+        self.add("canonicalization_representation_vectors", "CURRENT_SPEC",
+                 [sys.executable, "-B", "edition6/corpus.py", spec, corpus_out],
+                 "requires published non-normative canonicalization corpus",
+                 "exact inventory and byte pins; all canonical byte and refusal expectations match",
+                 check=observations(corpus_out, self.corpus_counts["total"]))
+
         def controls(text, measured):
             measured["decision_controls_line"] = last_line(text)
             return [] if "Synthetic decision consistency test" in text else \
@@ -310,7 +337,7 @@ class Runner:
         opened = payload.get("spec_files_opened", [])
         names = [p.rsplit("/", 1)[-1] for p in opened]
         published_corpus = payload.get("corpus_vector_files_published", 0)
-        loaded_corpus = sum(1 for p in opened if "/conformance/vectors/" in p)
+        loaded_corpus = payload.get("corpus_vectors_replayed", 0)
         delta = {
             "edition6_cases_json_published": self.published["cases.json"],
             "edition6_cases_json_loaded": "cases.json" in names,
@@ -332,7 +359,7 @@ class Runner:
                "applicability": "measurement of coverage, not a pass/fail gate",
                "expectation": "records the published-versus-loaded delta at the checked specification "
                               "revision instead of asserting it in prose",
-               "status": "MEASURED" if payload else "NOT_RUN", "exit_code": code if payload else code,
+               "status": "MEASURED" if payload and code == 0 else "MISMATCH", "exit_code": code,
                "measured": delta,
                "reason": "" if payload else "the load-inventory worker produced no record"}
         self.legs.append(leg)
@@ -483,8 +510,8 @@ class Runner:
                   "Artifact digests: `SHA256SUMS` beside this summary.", ""]
         md_path.write_text("\n".join(lines), encoding="utf-8")
         sums = self.out_dir / "SHA256SUMS"
-        rows = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}"
-                for p in sorted(self.out_dir.iterdir())
+        rows = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(self.out_dir).as_posix()}"
+                for p in sorted(self.out_dir.rglob("*"))
                 if p.is_file() and p.name != "SHA256SUMS"]
         sums.write_text("\n".join(rows) + "\n", encoding="utf-8")
         return json_path, sums
@@ -518,9 +545,18 @@ def worker_load_inventory(spec: Path) -> int:
     scratch.unlink(missing_ok=True)
     import integrated  # executes the profile exercise against the same published inventory
     integrated.main(str(ed))
+    import results
+    import corpus as canonical_corpus
+    import tempfile
+    with tempfile.TemporaryDirectory() as directory:
+        results.run_vectors(ed, {"revision": git(spec, "rev-parse", "HEAD"),
+                                "dependencies": {"verifier": git(ROOT, "rev-parse", "HEAD")},
+                                "run": "inventory-replay", "attempt": 1}, Path(directory))
+        corpus_rows = canonical_corpus.replay(spec)
     corpus = spec / "conformance" / "vectors"
     print(json.dumps({"vectors_executed_by_case_leg": len(check.read(ed / "cases.json")),
                       "spec_files_opened": sorted(seen),
+                      "corpus_vectors_replayed": len(corpus_rows),
                       "corpus_vector_files_published": len(list(corpus.glob("*.json")))
                       if corpus.is_dir() else 0}, sort_keys=True))
     return 0

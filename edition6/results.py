@@ -47,6 +47,12 @@ def main(root,*args):
         return
     directory=Path('evidence')
     candidate=read(directory/'candidate.json')
+    run_vectors(root, candidate, directory)
+
+
+def run_vectors(root, candidate, directory):
+    """Execute every published result vector using the actual checked-out identities."""
+    directory.mkdir(parents=True, exist_ok=True)
     bundle=read(root/'speed.json')
     case=index(read(root/'cases.json'),'id')['E6-1']
     require(case['example']=='speed.json' and not case['set'],'CASE')
@@ -65,7 +71,10 @@ def main(root,*args):
             'evidence':[{'kind':'contract','path':'speed.json','digest':digest(bundle)}]}
     (directory/'speed.json').write_text(json.dumps(bundle,indent=2))
     assess(root,result,bundle,directory)
-    for case in read(root/'result-cases.json'):
+    cases=index(read(root/'result-cases.json'),'id')
+    require(bool(cases),'RESULT_VECTORS_EMPTY')
+    rows=[]
+    for case in cases.values():
         changed=deepcopy(result)
         ref=changed
         keys=case['path'].split('/')
@@ -76,11 +85,20 @@ def main(root,*args):
             assess(root,changed,bundle,directory)
         except ValueError as exc:
             require(str(exc)==case['expect'],case['id']+': '+str(exc))
+            rows.append({'id':case['id'],'expected':case['expect'],'observed':str(exc)})
         else:
             raise ValueError('FALSE_ACCEPT_'+case['id'])
     (directory/'result.json').write_text(json.dumps(result,indent=2))
+    (directory/'result-vectors.json').write_text(json.dumps(rows,indent=2),encoding='utf-8')
     print('L1 speed result and rejection cases passed')
+    print(f'{len(rows)} result vectors matched')
+    return rows
 
 
 if __name__=='__main__':
-    main(*sys.argv[1:])
+    if len(sys.argv)==7 and sys.argv[1]=='--vectors':
+        root, directory, specification, verifier, run=sys.argv[2:]
+        run_vectors(Path(root), {'revision':specification,'dependencies':{'verifier':verifier},
+                                 'run':run,'attempt':1}, Path(directory))
+    else:
+        main(*sys.argv[1:])
