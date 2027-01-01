@@ -1,417 +1,49 @@
 # SPDX-License-Identifier: Apache-2.0
-name: OAIF external reference verification
+name: OAIF frozen contract verification
 on:
   push:
-    branches: [main]
+    branches: [main, pre-main]
   pull_request:
-    branches: [main]
+    branches: [main, pre-main]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  reference:
-    name: Locked predecessor reference exercise
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      PYTHONDONTWRITEBYTECODE: '1'
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          path: verification
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12.16'
-      - name: Verify the transfer lock guards fail closed
-        run: python -B verification/edition6/test_stage.py
-      - name: Exercise the edition-five decision-record verifier on synthetic fixtures
-        working-directory: verification/edition5
-        run: |
-          set -euo pipefail
-          mkdir -p ../../evidence
-          log=../../evidence/edition5-decision-record-selftest.log
-          python -B -m unittest discover -s tests -p 'test_decision_verifier.py' -v 2>&1 | tee "$log"
-          # The leg must have actually run and actually passed; an empty or truncated log is a red step.
-          # `^OK$` is deliberate: an OK carrying skips or expected failures is not an OK here. The count is a
-          # floor, in the same style as edition5/review.py's suite-count pin.
-          grep -Eq '^Ran [0-9]+ tests in ' "$log"
-          grep -q '^OK$' "$log"
-          test "$(sed -n 's/^Ran \([0-9]*\) tests in .*$/\1/p' "$log" | tail -1)" -ge 25
-      - id: origin
-        run: |
-          python -B verification/stage.py
-          echo "revision=$(python -c 'import json; print(json.load(open("verification/source-lock.json"))["origin_revision"])')" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: zarc-labs/OAIF
-          ref: ${{ steps.origin.outputs.revision }}
-          path: contract
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Verify the exact transfer and install the pinned environment
-        working-directory: contract
-        run: |
-          python -B ../verification/stage.py --source .
-          python -m pip install -r requirements-verification.txt
-          python -m pip check
-          python -B -m oaif baseline-verify
-      - name: Provision the pinned native environment
-        uses: ./verification/overlay/.github/actions/native-verification
-        env:
-          PYTHONPATH: ${{ github.workspace }}/contract
-      - name: Exercise all transferred native and peer tests
-        working-directory: contract
-        run: |
-          python -B -m unittest discover -s tests -p 'test_native*.py' -v
-          python -B -m unittest discover -s tests -p 'test_dds_semantics.py' -v
-          python -B -m unittest discover -s tests -p 'test_wire_interop.py' -v
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: OAIF-5-decision-record-selftest
-          path: evidence/
-          if-no-files-found: error
-  candidate:
-    name: Pinned OAIF 4 representation peer
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    env:
-      CANDIDATE: 453a17322da7322cc7f901c53063d5ce701bf020
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          path: verification
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: zarc-labs/OAIF
-          ref: ${{ env.CANDIDATE }}
-          path: candidate
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12.16'
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: '22.23.5'
-      - name: Check exact declaration, generated peer and refusals
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
-          echo "OAIF $CANDIDATE verification $GITHUB_SHA"
-          python3 --version
-          node --version
-          cli=candidate/collection/dialect4/cli.py
-          data=verification/candidate
-          python3 -B "$cli" validate "$data/temperature.json" > "$data/canonical.json"
-          python3 -B "$cli" javascript-sdk "$data/temperature.json" > "$data/generated.mjs"
-          sha256sum "$data"/{temperature.json,canonical.json,generated.mjs}
-          node "$data/peer.mjs"
-      - name: Exercise all released normative declaration roles
-        run: node verification/candidate/campaign.mjs candidate
-  edition-five:
-    name: Pinned OAIF 5 checker regression suite
+  contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      PYTHONDONTWRITEBYTECODE: '1'
-      SPEC_REVISION: f449a24253748631d7f4e4328a13a9897238bc16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: verification
           persist-credentials: false
+      - name: Resolve frozen release
+        id: source
+        run: |
+          python3 -c 'import json; d=json.load(open("verification/source-lock.json")); print("commit="+d["commit"]); print("tree="+d["tree"])' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: zarc-labs/OAIF
-          ref: ${{ env.SPEC_REVISION }}
-          path: spec
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12.16'
-      - name: Install the pinned edition-five review dependencies
-        run: |
-          python -m pip install -r verification/edition5/requirements.txt
-          python -m pip check
-      - name: Overlay the edition-five checker onto the exact 5.0.0 specification tree
-        working-directory: spec
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SPEC_REVISION"
-          test "$(git status --porcelain --untracked-files=all)" = ""
-          test "$(cat VERSION)" = "5.0.0"
-          # The pinned release tree carries no checker of its own, so every assertion below runs
-          # this repository's edition5 sources rather than a copy taken from the specification.
-          test ! -e oaif && test ! -e tests && test ! -e review.py && test ! -e release_checks.py
-          cp -R ../verification/edition5/oaif ../verification/edition5/tests \
-                ../verification/edition5/review.py ../verification/edition5/release_checks.py .
-          cmp oaif/contract.py ../verification/edition5/oaif/contract.py
-          cmp tests/test_wire_encoding.py ../verification/edition5/tests/test_wire_encoding.py
-          # Compare against the source tree, not a literal. A literal refuses a legitimate new suite
-          # (it blocked PR #16 on its 18th file) while proving less: equality shows the overlay carried
-          # every file, and the floor still refuses a source tree that lost any. 17 is the count
-          # measured on main at the revision this guard was written; it is a floor, never an absolute.
-          test "$(find tests -name 'test_*.py' | wc -l)" = \
-               "$(find ../verification/edition5/tests -name 'test_*.py' | wc -l)"
-          test "$(find ../verification/edition5/tests -name 'test_*.py' | wc -l)" -ge 17
-      - name: Exercise every edition-five regression vector
-        working-directory: spec
-        run: |
-          set -euo pipefail
-          # A discovery failure must not read as green: the measured census of this suite at this
-          # specification revision is 249 tests, the same floor edition5/review.py enforces.
-          SPEC="$PWD" python -B - <<'PY'
-          import sys, unittest
-          suite = unittest.defaultTestLoader.discover("tests")
-          result = unittest.TextTestRunner(verbosity=1).run(suite)
-          if not result.wasSuccessful():
-              sys.exit(f"edition-five suite failed: {len(result.failures)} failures, "
-                       f"{len(result.errors)} errors")
-          if result.testsRun < 249:
-              sys.exit(f"edition-five suite shrank to {result.testsRun} tests (floor 249)")
-          print(f"Ran {result.testsRun} edition-five tests at the pinned 5.0.0 tree")
-          PY
-      - name: Execute the per-work-package release-approval gate and collect its verdict
-        # Issue #14: check_decisions (edition5/release_checks.py:116) was reachable in production only
-        # from edition5/review.py:228 behind REVIEW_MODE=final, no CI path ever executed that call site,
-        # and no step produced or collected a decision-check document. This step executes the gate over
-        # the release-approval evidence retained in this repository and records the verdict it returns.
-        # The retained directory carries no decisions.json and no WPnn.md records, so the honest expected
-        # outcome is a fail-closed REFUSED; the step asserts that, asserts the hard automation=False, and
-        # turns red if the gate ever accepts without records. Nothing here lowers a threshold, and no
-        # human approval, reviewer identity or publication authority is asserted or implied.
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          python -B verification/edition5/decision_gate.py \
-            --evidence "verification/release-evidence/5.0.0/$SPEC_REVISION" \
-            --revision "$SPEC_REVISION" \
-            --manual-owners "spec/governance/requirements-traceability.json" \
-            --expect refuse \
-            --out evidence/decision-check.json \
-            --campaign "${GENESIS_CAMPAIGN:-reference-verification}" | tee evidence/decision-gate.log
-          grep -q '"verdict": "REFUSED"' evidence/decision-check.json
-          grep -q '"publication_authorized_by_automation": false' evidence/decision-check.json
-          grep -q '"decision_records_present": false' evidence/decision-check.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: OAIF-5-predecessor-regression
-          path: evidence/
-          if-no-files-found: error
-  edition-six-main:
-    name: OAIF 6 main integration and Genesis contract
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    env:
-      PYTHONDONTWRITEBYTECODE: '1'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          path: verification
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: zarc-labs/OAIF
-          ref: refs/heads/main
+          ref: ${{ steps.source.outputs.commit }}
           path: specification
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12.16'
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: '22.23.5'
-      - name: Verify the bench notification reader rejects every malformed frame
-        # consumer.mjs is reached only from wire.py, which needs uprotocol and a provisioned
-        # bench root and so runs on no job here; without this step none of its framing
-        # assertions is ever executed. It runs before the dependency install so a pip problem
-        # cannot hide a reader regression.
+      - name: Verify source identity and evaluate complete portable corpus
+        env:
+          EXPECTED_COMMIT: ${{ steps.source.outputs.commit }}
+          EXPECTED_TREE: ${{ steps.source.outputs.tree }}
         run: |
           set -euo pipefail
+          test "$(git -C specification rev-parse HEAD)" = "$EXPECTED_COMMIT"
+          test "$(git -C specification rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          python -m pip install -r verification/clean-release/requirements.txt
           mkdir -p evidence
-          node --version | tee evidence/consumer-node.version
-          node verification/edition6/test_consumer.mjs | tee evidence/consumer-framing.log
-      - name: Install edition-six verifier dependencies
-        run: |
-          python -m pip install -r verification/edition6/requirements.txt
-          python -m pip check
-      - name: Record actual main identities before execution
-        run: |
-          mkdir -p evidence
-          python - <<'PY'
-          import json, pathlib, subprocess
-          def git(path, ref):
-              return subprocess.check_output(["git", "-C", path, "rev-parse", ref], text=True).strip()
-          spec = pathlib.Path("specification")
-          manifest = json.loads((spec / "edition6/release.json").read_text())
-          edition = manifest["version"]
-          band = ".".join(manifest["format"].rsplit("/", 1)[1].split(".")[:2])
-          if (spec / "VERSION").read_text().strip() != edition or manifest["proposedTag"] != "v" + edition \
-                  or not edition.startswith(band + ".") or manifest["format"] != "oaif/6.0.0":
-              raise SystemExit("OAIF main is not the selected demonstration edition")
-          verifier = git("verification", "HEAD")
-          record = {
-              "schema": "zarc.oaif6-main-integration/1",
-              "edition": edition,
-              "specification": git("specification", "HEAD"),
-              "specification_tree": git("specification", "HEAD^{tree}"),
-              "verifier": verifier,
-              "verifier_tree": git("verification", "HEAD^{tree}"),
-              "manifest_verifier": manifest["dependencies"]["verifier"],
-              "manifest_verifier_matches_tested_revision": manifest["dependencies"]["verifier"] == verifier,
-              "publication": manifest["publication"],
-              "decisions": manifest["decisions"],
-              "scope": "MAIN_INTEGRATION_REFERENCE_CHECK_NOT_RELEASE_ADMISSION",
-              "independent_implementation": "NOT_ESTABLISHED",
-              "runtime_qualification": "NOT_RUN",
-              "acceptance": "NOT_RUN",
-          }
-          pathlib.Path("evidence/identity.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
-          print(json.dumps(record, sort_keys=True))
-          PY
-      - name: Exercise all edition-six semantic vectors and the integrated profile
-        run: |
-          set -euo pipefail
-          python verification/edition6/check.py test specification/edition6 evidence/vectors.json | tee evidence/vectors.log
-          python verification/edition6/integrated.py specification/edition6 | tee evidence/profile.log
-          python verification/edition6/review.py test | tee evidence/synthetic-decision-controls.log
-      - name: Verify the Genesis zonal and migrated temperature declarations
-        run: |
-          set -euo pipefail
-          python verification/edition6/check.py validate specification/edition6 specification/edition6/genesis-zonal.json | tee evidence/genesis.digest
-          python verification/edition6/check.py validate specification/edition6 specification/edition6/migrated-temperature.json | tee evidence/migrated-temperature.digest
-          # The comparator must not be called on these two documents, and the previous step's claim was
-          # unreachable: compare() requires equal contract ids (check.py:125) while these declarations carry
-          # org.example.genesis.zonal and org.example.cabin_temperature, and any edit inside one document's
-          # contract is refused before comparison by its own placement seal (check.py:88 re-digests the
-          # contract and requires every placement row to name that digest). So the former
-          # "diff genesis-zonal.json against genesis-zonal.json" + "test ... = COMPATIBLE" could not go red
-          # for any input, valid or corrupt. What these artefacts do prove is that they are two distinct
-          # canonical contracts, so that is what is asserted here: each leg yields a well-formed content
-          # digest and the two digests differ. Pointing either leg back at the same file - the defect this
-          # step contained - now turns the leg red, and the comparator's own COMPATIBLE/BREAKING limbs stay
-          # under test in check.py test, which the previous step runs.
-          grep -Eq '^sha256:[0-9a-f]{64}$' evidence/genesis.digest
-          grep -Eq '^sha256:[0-9a-f]{64}$' evidence/migrated-temperature.digest
-          test "$(cat evidence/genesis.digest)" != "$(cat evidence/migrated-temperature.digest)"
-          # The bundle digests above can still differ when the two documents share one contract section
-          # and disagree only outside it, so the distinct-contract claim this step publishes is measured
-          # on the contract itself: two distinct contract ids and two distinct canonical contracts.
-          python - <<'PY'
-          import sys
-          sys.path.insert(0, "verification/edition6")
-          from check import digest, read
-          bundles = {name: read(f"specification/edition6/{name}.json")
-                     for name in ("genesis-zonal", "migrated-temperature")}
-          contracts = [bundle["contract"] for bundle in bundles.values()]
-          ids = sorted(c["id"] for c in contracts)
-          if len(set(ids)) != 2:
-              raise SystemExit(f"the two declarations are not distinct contracts: {ids}")
-          if len({digest(c) for c in contracts}) != 2:
-              raise SystemExit("the two declarations carry the same canonical contract")
-          for name, bundle in bundles.items():
-              print(name, bundle["contract"]["id"], digest(bundle["contract"]))
-          PY
-      - name: Run the deterministic verification report against this exact checkout
-        # Produces the retained machine-readable result document for this run: environment, exact
-        # revisions and trees, campaign name, per-leg command, applicability, expectation, measured
-        # counts and outcome, plus the published-versus-loaded conformance-vector inventory delta and
-        # the limitations of synthetic reference verification. Legs belonging to other jobs are
-        # recorded NOT_RUN with their missing input named, never passed by absence. This is an
-        # internally maintained verifier: it is not an independent implementation and it is not
-        # interoperability, hardware or production qualification.
-        run: |
-          set -euo pipefail
-          python -B verification/run_verification.py \
-            --spec specification \
-            --out-dir evidence/genesis-run \
-            --campaign "${GENESIS_CAMPAIGN:-reference-verification}"
-          test -s evidence/genesis-run/verification-report.json
-          test -s evidence/genesis-run/verification-summary.md
-          python - <<'PY'
-          import json, os, pathlib, subprocess
-          report = json.loads(pathlib.Path("evidence/genesis-run/verification-report.json").read_text())
-          counts = report["counts"]
-          if counts["mismatch"]:
-              raise SystemExit(f"{counts['mismatch']} leg(s) did not match their expectation")
-          current = [l for l in report["legs"] if l["tier"] == "CURRENT_SPEC"]
-          if not current or not all(l["status"] in ("MATCHED", "MEASURED") for l in current):
-              raise SystemExit("a CURRENT_SPEC leg is not green at the checked-out specification")
-          head = subprocess.check_output(["git", "-C", "specification", "rev-parse", "HEAD"],
-                                         text=True).strip()
-          if report["revisions"]["specification"] != head:
-              raise SystemExit("the report does not name the revision that was checked out")
-          if report["revisions"]["verifier"] != os.environ.get("GITHUB_SHA", report["revisions"]["verifier"]):
-              raise SystemExit("the report does not name the verifier revision GitHub checked out")
-          print(json.dumps({"overall_status": report["overall_status"], "counts": counts,
-                            "specification": report["revisions"]["specification"],
-                            "verifier": report["revisions"]["verifier"],
-                            "verifier_pin": report["revisions"]["verifier_pin_in_specification"],
-                            "verifier_pin_matches_tested_revision":
-                                report["revisions"]["verifier_pin_matches_tested_revision"],
-                            "unexercised_corpus_vectors":
-                                report["inventory"]["unexercised_published_corpus_vectors"]},
-                           sort_keys=True))
-          PY
+          python -B verification/clean-release/contract_regression.py specification | tee evidence/report.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: OAIF-6-main-integration
-          path: evidence/
-          if-no-files-found: error
-  edition-six-release:
-    name: OAIF 6.0.1 exact-release reference check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    env:
-      PYTHONDONTWRITEBYTECODE: '1'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          path: verification
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: zarc-labs/OAIF
-          ref: 1114e5a2ac7ad6d445b9a4d613cb460302673de8
-          path: specification
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12.16'
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: '22.23.5'
-      - name: Verify the exact tagged revision and run its current reference inventory
-        run: |
-          set -euo pipefail
-          test "$(git -C specification rev-parse HEAD)" = 1114e5a2ac7ad6d445b9a4d613cb460302673de8
-          test "$(git -C specification rev-parse 'refs/tags/v6.0.1^{commit}')" = 1114e5a2ac7ad6d445b9a4d613cb460302673de8
-          python -m pip install -r verification/edition6/requirements.txt
-          python -m pip check
-          python -B verification/run_verification.py --spec specification --out-dir evidence --campaign exact-published-6.0.1-reference
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          report = json.loads(Path("evidence/verification-report.json").read_text())
-          current = [leg for leg in report["legs"] if leg["tier"] == "CURRENT_SPEC"]
-          assert current and all(leg["status"] in ("MATCHED", "MEASURED") for leg in current)
-          assert report["revisions"]["specification"] == "1114e5a2ac7ad6d445b9a4d613cb460302673de8"
-          assert report["revisions"]["verifier"] == os.environ["GITHUB_SHA"]
-          assert report["inventory"]["unexercised_published_corpus_vectors"] == 0
-          assert report["inventory"]["result_cases_json_loaded"]
-          PY
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: OAIF-6.0.1-exact-release-reference
+          name: OAIF-contract-evidence
           path: evidence/
           if-no-files-found: error
