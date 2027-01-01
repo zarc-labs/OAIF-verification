@@ -2,7 +2,7 @@
 name: OAIF frozen contract verification
 on:
   push:
-    branches: [main, pre-main]
+    branches: [main, pre-main, ecosystem-7.0.0-rc]
   pull_request:
     branches: [main, pre-main]
   workflow_dispatch:
@@ -20,27 +20,31 @@ jobs:
       - name: Resolve frozen release
         id: source
         run: |
-          python3 -c 'import json; d=json.load(open("verification/source-lock.json")); print("commit="+d["commit"]); print("tree="+d["tree"])' >> "$GITHUB_OUTPUT"
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=verification/clean-release python3 -c 'from pathlib import Path; from source_identity import load_lock; d=load_lock(Path("verification")); print("commit="+d["commit"]); print("verifier="+d["verifierSource"])' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: zarc-labs/OAIF
           ref: ${{ steps.source.outputs.commit }}
           path: specification
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: zarc-labs/OAIF-verification
+          ref: ${{ steps.source.outputs.verifier }}
+          path: pinned-verifier
+          sparse-checkout: clean-release
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12.16'
       - name: Verify source identity and evaluate complete portable corpus
-        env:
-          EXPECTED_COMMIT: ${{ steps.source.outputs.commit }}
-          EXPECTED_TREE: ${{ steps.source.outputs.tree }}
         run: |
           set -euo pipefail
-          test "$(git -C specification rev-parse HEAD)" = "$EXPECTED_COMMIT"
-          test "$(git -C specification rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
-          python -m pip install -r verification/clean-release/requirements.txt
           mkdir -p evidence
-          python -B verification/clean-release/contract_regression.py specification | tee evidence/report.json
+          python -B -m unittest discover -s verification/clean-release -p 'test_*.py'
+          python -B verification/clean-release/source_identity.py verification specification pinned-verifier | tee evidence/source-identity.json
+          python -m pip install -r pinned-verifier/clean-release/requirements.txt
+          python -B pinned-verifier/clean-release/contract_regression.py specification | tee evidence/report.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

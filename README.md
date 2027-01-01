@@ -5,8 +5,11 @@ OAIF owns the version declaration, normative schemas, portable conformance vecto
 This repository verifies the exact source identity in [source-lock.json](source-lock.json).
 
 The checker in [clean-release/](clean-release/) is the implementation referenced by the
-frozen release. The hosted workflow verifies the source commit and tree, runs the
-entire portable corpus and boundary probes, and retains a machine-readable report.
+frozen release. The hosted workflow verifies the source commit and tree, cross-checks the frozen
+verifier revision against the OAIF release manifest, compares the active checker
+and requirements byte-for-byte with that pinned revision, then executes the pinned
+checker. It retains machine-readable source identity and corpus reports, including
+boundary probes.
 It does not establish independent implementation, external review, hardware
 qualification, downstream acceptance or release authorization.
 
@@ -18,3 +21,8 @@ python clean-release/contract_regression.py PATH_TO_SPECIFICATION
 
 Git history retains prior evidence; the active checkout contains only the current
 contract checker and its controls.
+
+The frozen verifier dependency ref in the OAIF release manifest must be retained
+for reproducibility; it is not an active product implementation or an alternate
+contract version. Changes to frozen checker bytes require a new, authorized OAIF
+technical subject rather than silently changing the published release evidence.
