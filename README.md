@@ -2,7 +2,8 @@
 
 Companion checker for the [frozen OAIF contract release](https://github.com/zarc-labs/OAIF/releases/tag/v7.0.0).
 OAIF owns the version declaration, normative schemas, portable conformance vectors and traceability.
-This repository verifies the exact source identity in [source-lock.json](source-lock.json).
+This repository verifies the exact source identity in [source-lock.json](source-lock.json), which names the
+contract commit, tree, release version and frozen checker revision together.
 
 The checker in [clean-release/](clean-release/) is the implementation referenced by the
 frozen release. The hosted workflow verifies the source commit and tree, cross-checks the frozen

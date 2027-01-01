@@ -19,11 +19,14 @@ class SourceIdentityTests(unittest.TestCase):
         )
         for path in (self.verifier, self.specification, self.pinned):
             (path / "clean-release").mkdir(parents=True)
-        self.lock = {"repository": "zarc-labs/OAIF", "versionSource": "VERSION",
+        self.lock = {"repository": "zarc-labs/OAIF", "versionSource": "VERSION", "version": "7.0.0",
                      "commit": "1" * 40, "tree": "2" * 40, "verifierSource": "3" * 40}
-        self.release = {"versionSource": "VERSION", "dependencies": {"verifierRevision": "3" * 40}}
+        self.release = {"versionSource": "VERSION",
+                        "dependencies": {"verifierRevision": "3" * 40,
+                                         "verifierRef": "refs/heads/oaif-contract-domain-catalog"}}
         self.write_lock()
         self.write_release()
+        (self.specification / "VERSION").write_text("7.0.0\n", encoding="utf-8")
         for path in (self.verifier, self.pinned):
             for name in CHECKER_FILES:
                 (path / "clean-release" / name).write_bytes(name.encode())
@@ -51,6 +54,58 @@ class SourceIdentityTests(unittest.TestCase):
         report = self.verify()
         self.assertEqual(report["checkerIdentity"], "MATCHED")
         self.assertEqual(set(report["checkerSha256"]), set(CHECKER_FILES))
+        self.assertEqual(report["specificationVersion"], "7.0.0")
+        self.assertEqual(report["checkerRef"], "refs/heads/oaif-contract-domain-catalog")
+
+    def test_refuse_version_drift(self):
+        (self.specification / "VERSION").write_text("6.0.1\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Specification version does not match"):
+            self.verify()
+
+    def test_refuse_missing_version_declaration(self):
+        (self.specification / "VERSION").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing version declaration"):
+            self.verify()
+
+    def test_refuse_lock_without_version(self):
+        del self.lock["version"]
+        self.write_lock()
+        with self.assertRaisesRegex(ValueError, "No usable source-lock version"):
+            self.verify()
+
+    def test_refuse_non_numeric_lock_version(self):
+        self.lock["version"] = "latest"
+        self.write_lock()
+        with self.assertRaisesRegex(ValueError, "Invalid source-lock version"):
+            self.verify()
+
+    def test_refuse_absent_verifier_revision_field(self):
+        del self.release["dependencies"]["verifierRevision"]
+        self.write_release()
+        with self.assertRaisesRegex(ValueError, "No usable release manifest verifierRevision"):
+            self.verify()
+
+    def test_refuse_absent_dependencies_block(self):
+        del self.release["dependencies"]
+        self.write_release()
+        with self.assertRaisesRegex(ValueError, "no usable dependencies block"):
+            self.verify()
+
+    def test_refuse_absent_version_source_field(self):
+        del self.release["versionSource"]
+        self.write_release()
+        with self.assertRaisesRegex(ValueError, "No usable release manifest versionSource"):
+            self.verify()
+
+    def test_refuse_missing_frozen_checker_file(self):
+        (self.pinned / "clean-release" / "requirements.txt").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing frozen checker file"):
+            self.verify()
+
+    def test_refuse_missing_active_checker_file(self):
+        (self.verifier / "clean-release" / "requirements.txt").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing active checker file"):
+            self.verify()
 
     def test_refuse_dirty_checkout(self):
         self.clean.side_effect = ValueError("Dirty checkout")
