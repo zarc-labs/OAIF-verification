@@ -1,5 +1,0 @@
-jsonschema==4.23.0
-rfc8785==0.1.4
-
-# The proposed canonicalization corpus also exercises the predecessor restricted YAML reader.
-PyYAML==6.0.5
